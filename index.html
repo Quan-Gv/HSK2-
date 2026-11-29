@@ -513,7 +513,8 @@ textarea.tin{width:100%;border:1.5px solid var(--g2);border-radius:14px;padding:
 #lnSleep button{box-sizing:border-box;background:#000;color:#d9d9d9;border:.5px solid #fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:13px;min-height:32px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 html.lnsleep,html.lnsleep body{overflow:hidden;background:#000}
 /* Sleep mode: ẩn mọi thành phần khác của app (thanh tiêu đề, viền, nút nổi…) để không còn đường kẻ/điểm sáng nào ngoài nút */
-html.lnsleep body>*:not(#lnSleep){visibility:hidden!important}
+html.lnsleep body>*:not(#lnSleep){display:none!important}
+html.lnsleep{padding:0!important}
 </style>
 <div id="splash" role="presentation" aria-label="Màn hình chào"><div class="sf" id="splashFruit"></div><div class="hello" lang="zh-CN">大家好！</div></div>
 <header class="top"><nav class="tabs" aria-label="Điều hướng chính"><div class="in" id="tabs"></div></nav></header>
@@ -725,6 +726,8 @@ function migrate(o) {
   if (o.game && typeof o.game === "object") {
     const g = { name: String(o.game.name || "").slice(0, 14), best: {}, mode: o.game.mode === "new" ? "new" : "rand" };
     for (let lv = 1; lv <= 5; lv++) { const a = o.game.best && Array.isArray(o.game.best[lv]) ? o.game.best[lv] : []; g.best[lv] = a.filter(r => r && typeof r === "object").map(r => ({ n: String(r.n || "Người chơi").slice(0, 14), s: clamp(num(r.s, 0) | 0, 0, 99999), t: num(r.t, 0) })).sort((x, y) => y.s - x.s).slice(0, 5); }
+    g.seen = {}; g.wrong = {};
+    [1, 2].forEach(k => ["seen", "wrong"].forEach(f => { const a = o.game[f] && Array.isArray(o.game[f][k]) ? o.game[f][k] : []; g[f][k] = a.filter(x => typeof x === "string" && x).slice(0, 8000).map(x => x.slice(0, 40)); }));
     b.game = g;
   }
   if (o.side && typeof o.side.y === "number" && isFinite(o.side.y)) b.side = { y: clamp(o.side.y, 0, 4000) };
@@ -1660,7 +1663,7 @@ let LN_WL = null, LN_WLP = false;
 function lnSleep(on) {
   let o = document.getElementById("lnSleep"); const h = document.documentElement;
   if (!on) {
-    if (o) o.remove(); h.classList.remove("lnsleep");
+    if (o) { o.remove(); h.classList.remove("lnsleep"); window.scrollTo(0, LN.sleepY || 0); }
     const m = document.querySelector('meta[name="theme-color"]'); if (m && m.dataset.ln) m.content = "#0e1512";
     return;
   }
@@ -1668,7 +1671,7 @@ function lnSleep(on) {
   const ob = document.getElementById("lnSleepBtn"), rc = ob ? ob.getBoundingClientRect() : null;
   o = document.createElement("div"); o.id = "lnSleep"; o.innerHTML = '<button type="button" aria-label="Thoát Sleep mode">Sleep mode</button>';
   if (rc && rc.width) { const b = o.firstChild; b.style.cssText = "position:absolute;left:" + rc.left + "px;top:" + rc.top + "px;width:" + rc.width + "px;height:" + rc.height + "px"; }
-  document.body.appendChild(o); h.classList.add("lnsleep");
+  LN.sleepY = window.scrollY; document.body.appendChild(o); h.classList.add("lnsleep");
   o.querySelector("button").addEventListener("click", ev => { ev.stopPropagation(); lnSleep(false); });
   let m = document.querySelector('meta[name="theme-color"]');
   if (!m) { m = document.createElement("meta"); m.name = "theme-color"; m.dataset.ln = "1"; document.head.appendChild(m); }
@@ -3012,7 +3015,30 @@ function gmPool() {
   mine.forEach(add); if (gmMode() !== "new") gmIndex().forEach(add);
   return out;
 }
-function gmData() { if (!S.game || typeof S.game !== "object") S.game = { name: "", best: {} }; if (!S.game.best) S.game.best = {}; return S.game; }
+function gmData() { if (!S.game || typeof S.game !== "object") S.game = { name: "", best: {} }; if (!S.game.best) S.game.best = {}; if (!S.game.seen) S.game.seen = {}; if (!S.game.wrong) S.game.wrong = {}; return S.game; }
+/* Hàng đợi câu hỏi (GM.queue lấy từ cuối): từ thêm gần đây nhất ra trước, rồi đến các từ còn lại (ngẫu nhiên).
+   Mỗi từ chỉ ra một lần trong một vòng; chỉ khi đã hỏi hết cả danh sách mới sang vòng mới và lặp lại.
+   Từ trả lời sai ở ván trước được trộn vào đầu ván mới (và giữ lại cho tới khi được hỏi lại). */
+function gmFillQueue() {
+  const dd = gmData(), key = gmKey(), first = GM.newGame; GM.newGame = false;
+  let seen = new Set(dd.seen[key] || []), fresh = GM.pool.filter(w => !seen.has(w.zh));
+  if (!fresh.length) { seen = new Set(); fresh = GM.pool.slice(); } /* đã học hết danh sách → vòng mới */
+  GM.seenSet = seen; dd.seen[key] = [...seen];
+  const tm = new Map(); S.vocab.forEach(v => { if (!tm.has(v.zh)) tm.set(v.zh, v.t || 0); });
+  fresh = shuffle(fresh).sort((a, b) => (tm.has(b.zh) ? tm.get(b.zh) : -1) - (tm.has(a.zh) ? tm.get(a.zh) : -1));
+  if (first) {
+    const wr = new Set(dd.wrong[key] || []), back = shuffle(GM.pool.filter(w => wr.has(w.zh)));
+    fresh = fresh.filter(w => !wr.has(w.zh)); const span = Math.min(fresh.length, back.length * 3 + 6);
+    back.forEach(w => fresh.splice(rnd(span + 1), 0, w));
+  }
+  GM.queue = fresh.reverse();
+}
+function gmMarkAsked(zh) {
+  const dd = gmData(), key = gmKey(); if (!GM.seenSet) GM.seenSet = new Set(dd.seen[key] || []);
+  if (!GM.seenSet.has(zh)) { GM.seenSet.add(zh); dd.seen[key].push(zh); }
+  if (dd.wrong[key]) dd.wrong[key] = dd.wrong[key].filter(z => z !== zh);
+}
+function gmMarkWrong(zh) { const dd = gmData(), key = gmKey(), a = dd.wrong[key] || (dd.wrong[key] = []); if (!a.includes(zh)) a.push(zh); if (a.length > 300) a.shift(); }
 function gmBest() { return (gmData().best[gmKey()] || []).slice(0, 5); }
 /* ---------- âm thanh ---------- */
 function gmAc() { try { if (!GM.ac) { GM.ac = new (window.AudioContext || window.webkitAudioContext)(); GM.mg = GM.ac.createGain(); GM.mg.gain.value = .6; GM.mg.connect(GM.ac.destination); } if (GM.ac.state === "suspended") GM.ac.resume(); } catch (e) { } return GM.ac; }
@@ -3062,7 +3088,7 @@ function gmOpen() {
   if (!GM.raf) { GM.last = 0; GM.raf = requestAnimationFrame(gmTick); }
 }
 function gmClose() {
-  gmFxStop(); gmBonusClear(); GM.on = false; GM.run = false; GM.A = null; GM.fish.forEach(f => f.el.remove()); GM.fish = []; GM.bubs.forEach(b => b.el.remove()); GM.bubs = [];
+  save(); gmFxStop(); gmBonusClear(); GM.on = false; GM.run = false; GM.A = null; GM.fish.forEach(f => f.el.remove()); GM.fish = []; GM.bubs.forEach(b => b.el.remove()); GM.bubs = [];
   gmEl("gm").classList.remove("on"); document.body.style.overflow = ""; cancelAnimationFrame(GM.raf); GM.raf = 0; try { speechSynthesis.cancel(); } catch (e) { }
 }
 function gmSetSprite(m) { GM.mode = m; gmEl("gmSpr").src = GM_ASSETS[m === "jerk" ? "jerk" : "idle"]; GM.tipB = m === "jerk" ? GM_TIP_J : GM_TIP_I; gmPlaceTip(); }
@@ -3076,7 +3102,7 @@ function gmShowStart() {
   gmEl("gmGo").onclick = gmStart;
 }
 function gmStart() {
-  gmAc(); GM.pool = gmPool(); GM.dis = gmDistractors(); GM.realSet = new Set(GM_HSK3.concat(S.vocab.map(v => v.zh))); gmCharMap(); GM.queue = []; GM.score = 0; GM.cnt = 0; GM.caught = []; GM.streak = 0; GM.shown = 0; GM.T = 180; GM.tEnd = performance.now() + 180000; GM.run = true; gmFxStop(); gmBonusClear(); GM.fish.forEach(f => f.el.remove()); GM.fish = [];
+  gmAc(); GM.pool = gmPool(); GM.dis = gmDistractors(); GM.realSet = new Set(GM_HSK3.concat(S.vocab.map(v => v.zh))); gmCharMap(); GM.queue = []; GM.newGame = true; GM.score = 0; GM.cnt = 0; GM.caught = []; GM.streak = 0; GM.shown = 0; GM.T = 180; GM.tEnd = performance.now() + 180000; GM.run = true; gmFxStop(); gmBonusClear(); GM.fish.forEach(f => f.el.remove()); GM.fish = [];
   gmAnswer(null); gmEl("gmStk").textContent = ""; gmEl("gmHud").className = "ghud";
   gmEl("gmOv").style.display = "none"; gmEl("gmSc").textContent = 0; gmSetSprite("idle"); gmRound();
 }
@@ -3140,8 +3166,8 @@ function gmSetWord(f, w) { f.w = w; const n = [...w.zh].length, lb = f.el.queryS
 /* Vòng mới: các con vật còn trong nước giữ nguyên chuyển động, chỉ đổi chữ Hán; con đã bị câu lên được thay bằng con mới bơi vào từ mép */
 function gmRound() {
   GM.A = null; gmPlaceTip(); GM.fish = GM.fish.filter(f => f.el.isConnected && !f.done);
-  if (!GM.queue.length) GM.queue = shuffle(GM.pool.slice());
-  const ans = GM.queue.pop(); GM.ans = ans;
+  if (!GM.queue.length) gmFillQueue();
+  const ans = GM.queue.pop(); GM.ans = ans; gmMarkAsked(ans.zh);
   const words = shuffle([ans].concat(gmPickDistractors(ans))), alive = GM.fish.slice(0, 4);
   alive.forEach((f, i) => gmSetWord(f, words[i]));
   if (alive.length < 4) {
@@ -3167,7 +3193,7 @@ function gmBonusClear() { (GM.bb || []).forEach(o => { o.gone = true; o.el.remov
 
 function gmAnswer(w) { const a = gmEl("gmAns"); if (!a) return; a.innerHTML = w ? '<span class="gz">' + esc(w.zh) + '</span> <span class="gp">' + esc(w.py) + '</span> <span class="gv">' + esc(w.vi) + '</span>' : ""; }
 function gmBubble(x, y, sm) { const b = document.createElement("span"); b.className = "bub"; const s = sm ? 4 + Math.random() * 4 : 5 + Math.random() * 7; b.style.width = b.style.height = s + "px"; gmEl("gmPond").appendChild(b); GM.bubs.push({ el: b, x, y, vy: .3 + Math.random() * .35, ph: Math.random() * 6.28, sw: 3 + Math.random() * 4, a: .7 }); }
-function gmPick(f) { if (!GM.run || GM.A || f.done) return; gmSfx("whoosh"); GM.A = { ph: "cast", t0: performance.now(), f, ok: f.w.zh === GM.ans.zh, from: { x: GM.tip.x, y: GM_WATER + 6 } };  }
+function gmPick(f) { if (!GM.run || GM.A || f.done) return; gmSfx("whoosh"); if (f.w.zh !== GM.ans.zh) gmMarkWrong(GM.ans.zh); GM.A = { ph: "cast", t0: performance.now(), f, ok: f.w.zh === GM.ans.zh, from: { x: GM.tip.x, y: GM_WATER + 6 } };  }
 const GM_MOUTH = { "🐟": [-15, 1], "🐠": [-15, 1], "🐡": [-14, 1], "🐙": [0, -13], "🦀": [0, -10], "🪼": [0, -13] };
 /* Đo miệng/đỉnh đầu thật của emoji ngay trên máy đang chạy (mỗi hệ điều hành vẽ emoji khác nhau, quay đầu khác nhau).
    Vẽ emoji vào canvas đúng như trong thẻ con vật (rộng 96, cao dòng 32, chữ 30px) rồi tìm điểm miệng. Lỗi thì dùng bảng GM_MOUTH. */
@@ -3266,7 +3292,7 @@ function gmFireworks() {
   GM.fxRaf = requestAnimationFrame(step);
 }
 function gmFinish() {
-  GM.run = false; gmBonusClear(); GM.fish.forEach(f => f.el.remove()); GM.fish = []; const ov = gmEl("gmOv"); ov.style.display = "flex"; const dd = gmData(); ov.classList.add("fin");
+  save(); GM.run = false; gmBonusClear(); GM.fish.forEach(f => f.el.remove()); GM.fish = []; const ov = gmEl("gmOv"); ov.style.display = "flex"; const dd = gmData(); ov.classList.add("fin");
   const prev = (dd.best[gmKey()] || []).reduce((m, r) => Math.max(m, r.s || 0), 0), rec = GM.score > prev && GM.score > 0, recHtml = rec ? '<div class="grec">🏆 Kỷ lục mới! 🎉</div><p>Kỷ lục cũ: ' + prev + " điểm</p>" : "";
   if (rec) { gmFireworks(); gmSfx("fanfare"); }
   const cl = (GM.caught || []).map((w, i) => '<tr><td>' + (i + 1) + '</td><td class="wz">' + esc(w.zh) + '</td><td class="wp">' + esc(w.py) + '</td><td class="wv">' + esc(w.vi) + '</td></tr>').join("");
