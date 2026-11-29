@@ -985,16 +985,23 @@ function canSplit(zh) { return splitClauses(zh).length === 2; }
 function speakSeq(parts, btn, hk0, hk1) {
   TTS.speak(parts[0], btn, () => { const g = TTS.gen; setTimeout(() => { if (g === TTS.gen) TTS.speak(parts[1], btn, null, hk1); }, 350); }, hk0);
 }
-/* ---------- Gợi ý nghe: hiện dần các từ mới (người học đã thêm ở bài này) đúng lúc đọc tới ---------- */
+/* ---------- Gợi ý nghe: hiện dần các từ vựng đã highlight (có trong thẻ từ vựng) đúng lúc đọc tới ---------- */
 const HINT = { tok: 0, cps: {} };
 function hintWords(e) {
-  const out = [];
-  (S.vocab || []).forEach(v => {
-    if (v.g > 0 || !v.zh) return; const i = e.zh.indexOf(v.zh); if (i < 0) return;
-    const o = v.ex && v.ex.id ? EB[v.ex.id] : null;
-    if (!(e.vid === v.id || (o && (o.id === e.id || (o.uid !== "bs" && o.uid === e.uid))))) return;
-    out.push({ zh: v.zh, py: v.py || (dictInfo(v.zh) || {}).py || "", i });
-  });
+  /* Từ gợi ý = đúng những từ vựng trong thẻ đang được tô highlight (.vw) ở câu này.
+     Dùng chung thuật toán với hlPass/hlSplit nên không còn bị lọc theo bài/nhóm hay theo thẻ ví dụ gắn với câu. */
+  const zh = String((e && e.zh) || ""), vm = new Map();
+  (S.vocab || []).forEach(v => { if (v.zh && !vm.has(v.zh)) vm.set(v.zh, v); });
+  if (!zh || !vm.size) return [];
+  let maxL = 0; vm.forEach((v, z) => { if (z.length > maxL) maxL = z.length; });
+  const found = []; let parts = null;
+  try { parts = hlSplit(zh, vm, bkLex(), maxL); } catch (err) { parts = null; }
+  if (parts) { let i = 0; parts.forEach(([t, v]) => { if (v) found.push({ v, i }); i += t.length; }); }
+  else { /* dự phòng: khớp từ dài nhất (>= 2 chữ) */
+    let i = 0; while (i < zh.length) { let hit = 0; for (let n = Math.min(maxL, zh.length - i); n >= 2; n--) { if (vm.has(zh.substr(i, n))) { hit = n; break; } } if (hit) { found.push({ v: vm.get(zh.substr(i, hit)), i }); i += hit; } else i++; }
+  }
+  const seen = new Set(), out = [];
+  found.forEach(({ v, i }) => { if (seen.has(v.zh)) return; seen.add(v.zh); out.push({ zh: v.zh, py: v.py || (dictInfo(v.zh) || {}).py || "", i }); });
   return out.sort((a, b) => a.i - b.i);
 }
 function hintTok(w) { return `<span class="hw"><b class="hz">${esc(w.zh)}</b><i>${esc(w.py || "***")}</i></span>`; }
@@ -1423,13 +1430,13 @@ function renderListen(q) {
   const splitSw = canSplit(e.zh) ? `<button type="button" class="hsw ${S.settings.splitSent ? "on" : ""}" role="switch" data-act="split-tog" aria-checked="${!!S.settings.splitSent}"><span class="hsw-t">Tách câu</span><span class="hsw-k" aria-hidden="true"><i></i></span><span class="hsw-s">${S.settings.splitSent ? "BẬT" : "TẮT"}</span></button>` : "";
   const hintOn = sp && !!q.hint, hw = hintOn ? hintWords(e) : [];
   const hintBtn = sp ? `<button type="button" class="btn k3 hintb ${hintOn ? "on" : ""}" data-act="hint-tog" aria-pressed="${hintOn}">💡 Gợi ý</button>` : "";
-  const hintBox = `<button type="button" id="lnHint" class="hintbox" data-act="speak-part" data-p="all" aria-live="polite" aria-label="Nghe lần lượt. Từ mới sẽ hiện ở đây khi đọc tới"><span class="hbi" aria-hidden="true">${ico("spk")}</span><span class="hwl">${hw.length ? (q.hs || []).map(hintTok).join("") : '<span class="hnone">Câu này không có từ mới bạn đã thêm</span>'}</span></button>`;
+  const hintBox = `<button type="button" id="lnHint" class="hintbox" data-act="speak-part" data-p="all" aria-live="polite" aria-label="Nghe lần lượt. Từ vựng đã highlight sẽ hiện ở đây khi đọc tới"><span class="hbi" aria-hidden="true">${ico("spk")}</span><span class="hwl">${hw.length ? (q.hs || []).map(hintTok).join("") : '<span class="hnone">Câu này không có từ vựng nào đã highlight</span>'}</span></button>`;
   const playRow = sp
     ? `<div class="row" style="margin:10px 0">${hintOn ? hintBox : `<button class="btn primary k3" data-act="speak-part" data-p="all" style="flex:1;min-height:54px;font-size:18px">${ico("spk")} Nghe lần lượt</button>`}</div><div class="row" style="margin:0 0 10px;gap:6px"><button class="btn k3 pt" data-act="speak-part" data-p="0">${ico("spk")} Vế 1</button><button class="btn k3 pt" data-act="speak-part" data-p="1">${ico("spk")} Vế 2</button><button class="btn k3 pt" data-act="speak" data-zh="${esc(e.zh)}" title="Đọc cả câu liền">${ico("loop")} Cả câu</button></div>`
     : `<div class="row" style="margin:10px 0"><button class="btn primary k3" data-act="speak" data-zh="${esc(e.zh)}" style="flex:1;min-height:54px;font-size:18px">${ico("spk")} Nghe</button><button class="btn k3" data-act="speak" data-zh="${esc(e.zh)}">${ico("loop")} Nghe lại</button></div>`;
   return `<div class="card"><div class="small muted">Nghe câu tiếng Trung rồi chọn ${q.mode === "vi" ? "nghĩa tiếng Việt" : "câu tiếng Trung"} đúng:</div>
   ${playRow}
-  <div class="row sp small"><span class="muted">Tốc độ</span>${hintBtn}${rateCtl()}</div>
+  <div class="row sp small"><span class="row" style="gap:8px;min-width:0"><span class="muted">Tốc độ</span>${rateCtl()}</span>${hintBtn}</div>
   <div class="hswrow${splitSw ? " two" : ""}" style="margin:10px 0 8px"><button type="button" class="hsw ${S.settings.hideOpts ? "on" : ""}" role="switch" data-act="hide-tog" aria-checked="${!!S.settings.hideOpts}"><span class="hsw-t">Ẩn đáp án</span><span class="hsw-k" aria-hidden="true"><i></i></span><span class="hsw-s">${S.settings.hideOpts ? "BẬT" : "TẮT"}</span></button>${splitSw}${S.settings.hideOpts ? `<div class="tiny muted" style="margin-top:6px;flex-basis:100%">${hide ? "Chạm vào một khung đáp án để hiện chữ. " : ""}Các câu tiếp theo vẫn tự ẩn cho đến khi bạn tắt công tắc.</div>` : ""}</div>${opts}</div>
   ${q.answered ? `<div class="fb ${q.ok ? "ok" : "bad"} ${q.ok ? "pop" : "shake"}">${q.ok ? "✅ Chính xác!" : "❌ Chưa đúng."}</div>${revealBox(e)}${ratingHTML(q)}` : ""}`;
 }
