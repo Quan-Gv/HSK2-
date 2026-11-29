@@ -512,6 +512,8 @@ textarea.tin{width:100%;border:1.5px solid var(--g2);border-radius:14px;padding:
 #lnSleep{position:fixed;left:0;top:0;right:0;bottom:0;width:100vw;height:100vh;height:100dvh;z-index:2147483000;background:#000;display:flex;align-items:center;justify-content:center;touch-action:none}
 #lnSleep button{box-sizing:border-box;background:#000;color:#d9d9d9;border:.5px solid #fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:13px;min-height:32px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 html.lnsleep,html.lnsleep body{overflow:hidden;background:#000}
+/* Sleep mode: ẩn mọi thành phần khác của app (thanh tiêu đề, viền, nút nổi…) để không còn đường kẻ/điểm sáng nào ngoài nút */
+html.lnsleep body>*:not(#lnSleep){visibility:hidden!important}
 </style>
 <div id="splash" role="presentation" aria-label="Màn hình chào"><div class="sf" id="splashFruit"></div><div class="hello" lang="zh-CN">大家好！</div></div>
 <header class="top"><nav class="tabs" aria-label="Điều hướng chính"><div class="in" id="tabs"></div></nav></header>
