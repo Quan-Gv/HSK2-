@@ -44,14 +44,17 @@ html .modal-bg{z-index:120}
 .hintb.on{box-shadow:inset 0 0 0 1.5px var(--g3,#9ad8ac)!important}
 .hintbox{flex:1;width:100%;position:relative;min-height:50px;border:1.5px solid #E8ECE9;border-radius:14px;background:#E8ECE9;color:var(--ink,#1f2d24);display:flex;align-items:center;justify-content:center;padding:10px 40px;cursor:pointer;font:inherit}
 .hintbox.speaking{background:#E8ECE9}
+.hintbox{font-size:16px}
+.hintbox.zh{font-size:19px}
+.hintbox .hwl{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 10px}
+.hintbox .hw{display:inline-grid;place-items:center;line-height:1.3;min-width:.9em}
+.hintbox .hw>*{grid-area:1/1}
+.hintbox .hw .hq{color:var(--muted,#6b7a70);transition:opacity .28s ease}
+.hintbox .hw .hz{font-size:inherit;font-weight:600;font-family:inherit;opacity:0;transition:opacity .28s ease}
+.hintbox .hw.on .hz{opacity:1}
+.hintbox .hw.on .hq{opacity:0}
 .hintbox .hbi{position:absolute;left:14px;top:50%;margin-top:-9px;opacity:.35;display:flex}
 .hintbox .hbi .ico,.hintbox .hbi svg{width:18px;height:18px}
-.hintbox .hwl{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 10px}
-.hintbox .hw{display:inline-flex;flex-direction:column;align-items:center;line-height:1.2}
-.hintbox .hw:not(.hq) b{animation:rise .2s ease}
-.hintbox .hw b{font-size:20px;font-weight:600;font-family:inherit}
-.hintbox .hw.hq{font-size:20px;color:var(--muted,#6b7a70);min-width:14px;text-align:center}
-.hintbox .hw i{font-size:15px;font-style:normal;color:var(--gd,#2f7a50)}
 .hintbox .hnone{font-size:13px;color:var(--muted,#6b7a70)}
 html.lndark .hintbox,html.lndark .hintbox.speaking{background:#2A312D}
 #notePv{display:none;padding:12px 15px 30px;color:#4A4528;font-size:24px;line-height:1.6;overflow-wrap:anywhere;word-break:break-word;-webkit-user-select:text;user-select:text}
@@ -1010,17 +1013,23 @@ function hintSlots(e) {
 function hintWords(e) {
   return hintSlots(e).filter(x => x.v).map(x => ({ zh: x.v.zh, py: x.v.py || (dictInfo(x.v.zh) || {}).py || "", i: x.i }));
 }
-function hintTok(w) { return `<span class="hw"><b class="hz">${esc(w.zh)}</b></span>`; }
 function hintHTML(e, hs) {
-  return hintSlots(e).map(x => x.v && (hs || []).some(h => h.i === x.i) ? hintTok({ zh: x.v.zh }) : '<span class="hw hq" aria-hidden="true">_</span>').join("");
+  /* Mỗi ô giữ chỗ cố định (rộng bằng số chữ) và chứa cả "_" lẫn chữ Hán; khi hiện chỉ đổi độ mờ, không vẽ lại → không giật */
+  return hintSlots(e).map(x => {
+    const w = Math.max(1, x.t.length) + "em";
+    if (!x.v) return `<span class="hw" style="width:${w}" aria-hidden="true"><span class="hq">_</span></span>`;
+    const on = (hs || []).some(h => h.i === x.i);
+    return `<span class="hw${on ? " on" : ""}" data-i="${x.i}" style="width:${w}"><span class="hq" aria-hidden="true">_</span><b class="hz">${esc(x.v.zh)}</b></span>`;
+  }).join("");
 }
 function hintClear() {
   HINT.tok++; const q = Q && Q.q; if (!q) return; q.hs = [];
-  const el = document.querySelector("#lnHint .hwl"); if (el && q.e && hintWords(q.e).length) el.innerHTML = hintHTML(q.e, []);
+  document.querySelectorAll("#lnHint .hw.on").forEach(el => el.classList.remove("on"));
 }
 function hintAdd(w) {
   const q = Q && Q.q; if (!q) return; q.hs = q.hs || []; if (q.hs.some(x => x.zh === w.zh && x.i === w.i)) return;
-  q.hs.push({ zh: w.zh, py: w.py, i: w.i }); const el = document.querySelector("#lnHint .hwl"); if (el && q.e) el.innerHTML = hintHTML(q.e, q.hs);
+  q.hs.push({ zh: w.zh, py: w.py, i: w.i });
+  const el = document.querySelector('#lnHint .hw[data-i="' + w.i + '"]'); if (el) el.classList.add("on");
 }
 function hintWeight(t) { return (t.match(/[\u4e00-\u9fff]/g) || []).length + (t.match(/[，。；、！？,.;!?]/g) || []).length; }
 function hintHooks(e, off, text) {
@@ -1439,7 +1448,7 @@ function renderListen(q) {
   const splitSw = canSplit(e.zh) ? `<button type="button" class="hsw ${S.settings.splitSent ? "on" : ""}" role="switch" data-act="split-tog" aria-checked="${!!S.settings.splitSent}"><span class="hsw-t">Tách câu</span><span class="hsw-k" aria-hidden="true"><i></i></span><span class="hsw-s">${S.settings.splitSent ? "BẬT" : "TẮT"}</span></button>` : "";
   const hintOn = sp && !!q.hint, hw = hintOn ? hintWords(e) : [];
   const hintBtn = sp ? `<button type="button" class="btn k3 hintb ${hintOn ? "on" : ""}" data-act="hint-tog" aria-pressed="${hintOn}">💡 Gợi ý</button>` : "";
-  const hintBox = `<button type="button" id="lnHint" class="hintbox" data-act="speak-part" data-p="all" aria-live="polite" aria-label="Nghe lần lượt. Từ vựng đã highlight sẽ hiện ở đây khi đọc tới"><span class="hbi" aria-hidden="true">${ico("spk")}</span><span class="hwl">${hw.length ? hintHTML(e, q.hs || []) : '<span class="hnone">Câu này không có từ vựng nào đã highlight</span>'}</span></button>`;
+  const hintBox = `<button type="button" id="lnHint" class="hintbox${q.mode === "zh" ? " zh" : ""}" data-act="speak-part" data-p="all" aria-live="polite" aria-label="Nghe lần lượt. Từ vựng đã highlight sẽ hiện ở đây khi đọc tới"><span class="hbi" aria-hidden="true">${ico("spk")}</span><span class="hwl">${hw.length ? hintHTML(e, q.hs || []) : '<span class="hnone">Câu này không có từ vựng nào đã highlight</span>'}</span></button>`;
   const playRow = sp
     ? `<div class="row" style="margin:10px 0">${hintOn ? hintBox : `<button class="btn primary k3" data-act="speak-part" data-p="all" style="flex:1;min-height:54px;font-size:18px">${ico("spk")} Nghe lần lượt</button>`}</div><div class="row" style="margin:0 0 10px;gap:6px"><button class="btn k3 pt" data-act="speak-part" data-p="0">${ico("spk")} Vế 1</button><button class="btn k3 pt" data-act="speak-part" data-p="1">${ico("spk")} Vế 2</button><button class="btn k3 pt" data-act="speak" data-zh="${esc(e.zh)}" title="Đọc cả câu liền">${ico("loop")} Cả câu</button></div>`
     : `<div class="row" style="margin:10px 0"><button class="btn primary k3" data-act="speak" data-zh="${esc(e.zh)}" style="flex:1;min-height:54px;font-size:18px">${ico("spk")} Nghe</button><button class="btn k3" data-act="speak" data-zh="${esc(e.zh)}">${ico("loop")} Nghe lại</button></div>`;
