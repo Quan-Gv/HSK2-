@@ -1,3 +1,4 @@
+
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
 nav.tabs .in a.cobw{overflow:hidden}
 nav.tabs .in a.cobw::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;background:#696e69;-webkit-mask-image:var(--cobimg);mask-image:var(--cobimg);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
@@ -737,7 +738,7 @@ let S, memOnly = false;
 const THEMES = [{ id: "green", name: "Xanh nhạt", c: "#9ad8ac" }, { id: "pink", name: "Hồng nhạt", c: "#eda6bf" }, { id: "blue", name: "Xanh dương nhạt", c: "#98c3ec" }, { id: "lemon", name: "Vàng chanh nhạt", c: "#d9d36a" }];
 function applyTheme() { const t = (S && S.settings && S.settings.theme) || "green"; if (t === "green") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t); }
 function blank() {
-  return { app: APP_ID, schema: APP_SCHEMA, createdAt: now(), items: {}, units: {}, cards: {}, done: {}, types: {}, days: {}, log: [], settings: { rate: 0.75, rv2: 1, theme: "green", hideOpts: false, bkHintId: "", bkVoice: [0, 1] }, nav: {seen: 0, sleepLeft: 0,  last: null, stage: 0, track: null }, pq: {}, pr: null, psid: 0, vocab: [], lp: {}, rv: {}, texts: [] };
+  return { app: APP_ID, schema: APP_SCHEMA, createdAt: now(), items: {}, units: {}, cards: {}, done: {}, types: {}, days: {}, log: [], settings: { rate: 0.75, rv2: 1, theme: "green", hideOpts: true, splitSent: true, bkHintId: "", bkVoice: [0, 1] }, nav: {seen: 0, sleepLeft: 0,  last: null, stage: 0, track: null }, pq: {}, pr: null, psid: 0, vocab: [], lp: {}, rv: {}, texts: [] };
 }
 function num(x, d) { x = Number(x); return isFinite(x) ? x : d; }
 function sanitizeRec(r) {
@@ -756,7 +757,7 @@ function migrate(o) {
   if (Array.isArray(o.log)) b.log = o.log.slice(-200).filter(x => x && typeof x === "object").map(x => ({ t: num(x.t, 0), mode: String(x.mode || ""), track: ["b", "a", "c"].includes(x.track) ? x.track : "", n: num(x.n, 0) | 0, c: num(x.c, 0) | 0, rt: Array.isArray(x.rt) ? x.rt.slice(0, 4).map(v => num(v, 0) | 0) : [0, 0, 0, 0], units: Array.isArray(x.units) ? x.units.map(String).slice(0, 40) : [], next: num(x.next, 0) }));
   if (o.settings && typeof o.settings === "object" && typeof o.settings.ttsVoice === "string") b.settings.ttsVoice = o.settings.ttsVoice.slice(0, 300);
   if (o.settings && typeof o.settings === "object") b.settings.rate = o.settings.rv2 && [0.6, 0.75, 1].includes(Number(o.settings.rate)) ? Number(o.settings.rate) : 0.75; b.settings.rv2 = 1;
-  if (o.settings && typeof o.settings === "object") { b.settings.hideOpts = !!o.settings.hideOpts; b.settings.splitSent = !!o.settings.splitSent; if (typeof o.settings.bkHintId === "string") b.settings.bkHintId = o.settings.bkHintId; if (Array.isArray(o.settings.bkVoice)) b.settings.bkVoice = [0, 1].map(k => { const n = Number(o.settings.bkVoice[k]); return n >= 0 && n < 2 ? n | 0 : k; }); }
+  if (o.settings && typeof o.settings === "object") { if (typeof o.settings.hideOpts === "boolean") b.settings.hideOpts = o.settings.hideOpts; if (typeof o.settings.splitSent === "boolean") b.settings.splitSent = o.settings.splitSent; /* chưa lưu → giữ mặc định (bật) */ if (typeof o.settings.bkHintId === "string") b.settings.bkHintId = o.settings.bkHintId; if (Array.isArray(o.settings.bkVoice)) b.settings.bkVoice = [0, 1].map(k => { const n = Number(o.settings.bkVoice[k]); return n >= 0 && n < 2 ? n | 0 : k; }); }
   if (o.settings && typeof o.settings === "object") b.settings.theme = THEMES.some(t => t.id === o.settings.theme) ? o.settings.theme : "green";
   if (o.settings && typeof o.settings === "object") { if (typeof o.settings.v1 === "string") b.settings.v1 = o.settings.v1.slice(0, 200); if (typeof o.settings.v2 === "string") b.settings.v2 = o.settings.v2.slice(0, 200); if (typeof o.settings.v3 === "string") b.settings.v3 = o.settings.v3.slice(0, 200); ["pt1", "pt2", "pt3"].forEach(k => { const n = Number(o.settings[k]); if (o.settings[k] !== "" && o.settings[k] != null && isFinite(n) && n >= 0.5 && n <= 1.5) b.settings[k] = Math.round(n * 100) / 100; }); }
   if (o.nav && typeof o.nav.last === "string") b.nav.last = o.nav.last;
@@ -1397,16 +1398,7 @@ function makeQuestion(key) {
     let sh, tries = 0; do { sh = shuffle(q.toks.map(x => x.id)); tries++; } while (tries < 30 && (sh.join() === q.toks.map(x => x.id).join() || e.okSet.has(sh.map(i => e.ch[i]).join("") + (e.fp || ""))));
     q.bank = sh;
   } else if (info.type === "listen") {
-    const e = info.e; q.e = e; q.mode = Math.random() < 0.5 ? "vi" : "zh";
-    const same = shuffle((e.uid === "bs" ? ALLEX.filter(x => x.uid === "bs" && x.vg === e.vg) : UB[e.uid].ex).filter(x => x.id !== e.id && x.zh !== e.zh && x.vi !== e.vi));
-    const other = shuffle(ALLEX.filter(x => x.uid !== e.uid && x.zh !== e.zh && x.vi !== e.vi));
-    const dis = []; const txt = x => q.mode === "vi" ? x.vi : x.zh, seen = new Set([txt(e)]);
-    const mlen = s => q.mode === "vi" ? s.replace(/[\s.,;:!?…"'()\-–—]/g, "").length : (s.match(/[\u4e00-\u9fff]/g) || []).length;
-    const L0 = mlen(txt(e)), tol = Math.max(2, Math.round(L0 * 0.2)), gap = x => Math.abs(mlen(txt(x)) - L0);
-    const pool = [...same, ...other].filter(x => { const v = txt(x); if (seen.has(v)) return false; seen.add(v); return true; });
-    const near = pool.filter(x => gap(x) <= tol), rest = pool.filter(x => gap(x) > tol).sort((a, b) => gap(a) - gap(b));
-    [...near, ...rest].slice(0, 3).forEach(x => dis.push(x));
-    q.options = shuffle([{ t: q.mode === "vi" ? e.vi : e.zh, ok: true }, ...dis.map(x => ({ t: q.mode === "vi" ? x.vi : x.zh, ok: false }))]);
+    const e = info.e; q.e = e; q.mode = Math.random() < 0.5 ? "vi" : "zh"; lnBuildOptions(q, e);
   } else if (info.type === "formula") {
     const u = info.u; const seen = new Set([fshort(u)]), dis = [];
     const tc = new Set(u.zh.match(/[\u4e00-\u9fff]/g) || []);
@@ -1450,6 +1442,18 @@ function renderOrder(q) {
   <div class="bank" aria-label="Các cụm từ">${bank}</div>
   ${q.answered ? "" : `<div class="row wrap2" style="margin-top:12px"><button class="btn" data-act="ord-undo" ${q.picked.length ? "" : "disabled"}>↩ Hoàn tác</button><button class="btn" data-act="ord-reset" ${q.picked.length ? "" : "disabled"}>🔄 Làm lại</button><span class="grow"></span><button class="btn primary" data-act="ord-check" ${full ? "" : "disabled"}>✓ Kiểm tra</button></div>`}</div>
   ${q.answered ? `<div class="fb ${q.ok ? "ok" : "bad"} ${q.ok ? "pop" : "shake"}">${q.ok ? "✅ Chính xác!" : "❌ Chưa đúng."}${q.ok ? (q.alt ? `<div class="small" style="font-weight:500;margin-top:4px">Cách ghép của bạn cũng đúng. Câu mẫu trong tài liệu: <span class="zh">${esc(e.zh)}</span></div>` : "") : `<div class="zh mid" style="color:var(--ink);font-weight:500;margin-top:4px">Đáp án: ${esc(e.zh)}</div><div class="small" style="font-weight:500;margin-top:2px">Bạn ghép: ${esc(q.picked.map(i => e.ch[i]).join("") + (e.fp || ""))}</div>${e.src === "vx" ? `<button class="btn sm" data-act="ord-accept" style="margin-top:6px">✋ Cách xếp của tôi cũng đúng</button>` : ""}${e.alt && e.alt.length ? `<div class="tiny" style="font-weight:500;margin-top:4px">Cũng chấp nhận: ${esc(e.alt.join(" · "))}</div>` : ""}`}</div>${revealBox(e)}${ratingHTML(q)}` : ""}`;
+}
+/* Dựng đáp án cho câu nghe theo q.mode: "vi" = chọn nghĩa tiếng Việt, "zh" = chọn câu tiếng Trung (3 đáp án gây nhiễu gần độ dài) */
+function lnBuildOptions(q, e) {
+  const same = shuffle((e.uid === "bs" ? ALLEX.filter(x => x.uid === "bs" && x.vg === e.vg) : UB[e.uid].ex).filter(x => x.id !== e.id && x.zh !== e.zh && x.vi !== e.vi));
+  const other = shuffle(ALLEX.filter(x => x.uid !== e.uid && x.zh !== e.zh && x.vi !== e.vi));
+  const dis = []; const txt = x => q.mode === "vi" ? x.vi : x.zh, seen = new Set([txt(e)]);
+  const mlen = s => q.mode === "vi" ? s.replace(/[\s.,;:!?…"'()\-–—]/g, "").length : (s.match(/[\u4e00-\u9fff]/g) || []).length;
+  const L0 = mlen(txt(e)), tol = Math.max(2, Math.round(L0 * 0.2)), gap = x => Math.abs(mlen(txt(x)) - L0);
+  const pool = [...same, ...other].filter(x => { const v = txt(x); if (seen.has(v)) return false; seen.add(v); return true; });
+  const near = pool.filter(x => gap(x) <= tol), rest = pool.filter(x => gap(x) > tol).sort((a, b) => gap(a) - gap(b));
+  [...near, ...rest].slice(0, 3).forEach(x => dis.push(x));
+  q.options = shuffle([{ t: q.mode === "vi" ? e.vi : e.zh, ok: true }, ...dis.map(x => ({ t: q.mode === "vi" ? x.vi : x.zh, ok: false }))]);
 }
 function renderListen(q) {
   const e = q.e;
@@ -2347,7 +2351,7 @@ function act(a, el) {
     case "set-theme": { const id = el.dataset.id; if (THEMES.some(t => t.id === id)) { S.settings.theme = id; applyTheme(); save(); document.querySelectorAll('[data-act="set-theme"]').forEach(b => { const on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); } break; }
     case "goto-settings": { const el = $("#dataSec"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); break; }
     case "speak": { const q = Q && Q.q; if (q && q.type === "listen" && q.hint && q.e && q.e.zh === el.dataset.zh && document.getElementById("lnHint")) { hintClear(); TTS.speak(el.dataset.zh, el, null, hintHooks(q.e, 0, q.e.zh)); } else TTS.speak(el.dataset.zh, el); break; }
-    case "hint-tog": { const q = Q && Q.q; if (!q || q.type !== "listen") break; q.hint = !q.hint; if (q.hint && !q.answered) q.hintUsed = true; hintClear(); TTS.gen++; try { ttsCancel(); } catch (e) { } refreshSession(); break; }
+    case "hint-tog": { const q = Q && Q.q; if (!q || q.type !== "listen") break; q.hint = !q.hint; if (q.hint && !q.answered) { q.hintUsed = true; if (q.mode === "zh" && q.e && q.e.vi) { q.mode = "vi"; lnBuildOptions(q, q.e); } } hintClear(); TTS.gen++; try { ttsCancel(); } catch (e) { } refreshSession(); break; }
     case "hide-tog": { S.settings.hideOpts = !S.settings.hideOpts; save(); if (Q && Q.q && (Q.q.type === "listen" || Q.q.type === "order") && !Q.q.answered) { Q.q.revealed = false; refreshSession(); } break; }
     case "split-tog": { S.settings.splitSent = !S.settings.splitSent; save(); TTS.gen++; try { ttsCancel(); } catch (e) { } if (Q && Q.q && Q.q.type === "listen" && !Q.q.answered) refreshSession(); break; }
     case "speak-part": {
