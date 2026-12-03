@@ -1,4 +1,3 @@
-
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
 nav.tabs .in a.cobw{overflow:hidden}
 nav.tabs .in a.cobw::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;background:#696e69;-webkit-mask-image:var(--cobimg);mask-image:var(--cobimg);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
@@ -221,7 +220,7 @@ h2.sec{font-size:15px;color:var(--gd);margin:18px 2px 6px;text-transform:upperca
 .btn.ghost{background:transparent;border:1.5px solid var(--g3)}
 .btn.warn{background:var(--warnbg);color:#8a5200} .btn.bad{background:var(--badbg);color:#a43c3c}
 .btn.block{display:flex;width:100%} .btn.sm{min-height:36px;padding:6px 12px;font-size:14px;border-radius:12px}
-.btn[disabled]{opacity:.45;pointer-events:none}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
 .btn.icon{width:42px;height:42px;min-height:42px;padding:0;border-radius:15px}
 .btn.icon.sm{width:38px;height:38px;min-height:38px;padding:0;border-radius:13px}
 .ico{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;display:block}
@@ -1283,6 +1282,29 @@ function tabsFor(u) {
   if (b.length) t.push(["b", "Căn bản", b]); if (a.length) t.push(["a", "Nâng cao", a]); if (m.length) t.push(["m", "Từ tài liệu", m]); if (i.length) t.push(["i", "AI bổ sung", i]);
   return t.filter(x => TRACKS[TRK()].tabs.includes(x[0]));
 }
+/* Từ trong thẻ từ vựng xuất hiện (được highlight) ở các câu của bài — tất cả tab ví dụ; dùng chung thuật toán với hlPass/hlSplit */
+function lessonVocabIds(uid) {
+  const u = UB[uid]; if (!u || !S.vocab || !S.vocab.length) return [];
+  const vm = new Map(); S.vocab.forEach(v => { if (v.zh && !vm.has(v.zh)) vm.set(v.zh, v); });
+  if (!vm.size) return [];
+  let maxL = 0; vm.forEach((v, z) => { if (z.length > maxL) maxL = z.length; });
+  let lex; try { lex = bkLex(); } catch (err) { lex = new Set(); }
+  const ids = new Set();
+  tabsFor(u).forEach(t => t[2].forEach(e => {
+    let parts = null; try { parts = hlSplit(String(e.zh || ""), vm, lex, maxL); } catch (err) { parts = null; }
+    if (parts) parts.forEach(([, v]) => { if (v) ids.add(v.id); });
+  }));
+  return [...ids];
+}
+let LCGO = false;
+function lessonFcHTML(uid) {
+  const n = lessonVocabIds(uid).length;
+  return `<a id="lessonFc" class="btn" href="#/cards" data-act="lesson-cards" data-uid="${uid}"${n ? "" : ' aria-disabled="true" tabindex="-1"'}>${cardIcon()} Flashcards (${n})</a>`;
+}
+function lessonFcSync() { /* cập nhật số từ khi người học thêm từ ngay trên trang bài */
+  const el = document.getElementById("lessonFc"); if (!el || !/^#\/lesson\//.test(location.hash)) return;
+  const t = document.createElement("div"); t.innerHTML = lessonFcHTML(el.dataset.uid); if (t.firstChild) el.replaceWith(t.firstChild);
+}
 function exRow(e, i) {
   const badge = e.src === "doc" ? "" : `<span class="pill src-${e.src}">${e.src === "ai" ? "AI bổ sung" : "Phần phân biệt"}</span>`;
   return `<div class="ex" data-id="${e.id}"><div class="head"><div class="num">${i + 1}</div><div class="grow"><div class="zh">${esc(e.zh)}</div><div class="py">${esc(e.py)}</div><div class="vi">${esc(e.vi)}</div>${badge}</div>${speakBtn(e.zh)}</div>
@@ -1312,7 +1334,7 @@ function pgLesson(id) {
     <div class="tiny muted" style="margin:0 0 6px">💡 Giữ chọn một từ trong câu ví dụ để thêm vào thẻ từ vựng.</div><div id="exList" class="${LV.py ? "all-py" : ""} ${LV.vi ? "all-vi" : ""}">${cur[2].map(exRow).join("")}</div>
     ${LV.tab === "a" || LV.tab === "b" ? '<div class="tiny muted" style="margin-top:8px">Ví dụ do người biên soạn tài liệu tạo mới để luyện cấu trúc.</div>' : ""}
   </div>
-  <div class="card">${lpBox(id)}<div class="grid2"><a class="btn primary" href="#/session" data-act="lesson-practice" data-uid="${id}">✍️ Luyện bài này</a><a class="btn" href="#/cards" data-act="lesson-cards" data-uid="${id}">${cardIcon()} Flashcards</a></div>
+  <div class="card">${lpBox(id)}<div class="grid2"><a class="btn primary" href="#/session" data-act="lesson-practice" data-uid="${id}">✍️ Luyện bài này</a>${lessonFcHTML(id)}</div>
     <button class="btn block ${done ? "" : "warn"}" style="margin-top:10px" data-act="done" data-uid="${id}">${done ? "✓ Đã học xong (bấm để bỏ đánh dấu)" : "☐ Đánh dấu đã học xong bài này"}</button></div>
   <div class="row sp" style="margin-bottom:8px">${prev ? `<a class="btn sm ghost" href="#/lesson/${prev.id}">← ${esc(prev.zh.slice(0, 8))}</a>` : "<span></span>"}${next ? `<a class="btn sm ghost" href="#/lesson/${next.id}">${esc(next.zh.slice(0, 8))} →</a>` : "<span></span>"}</div>`);
 }
@@ -2379,7 +2401,7 @@ function act(a, el) {
     case "ltab": LV.tab = el.dataset.v; pgLesson(LV.uid); break;
     case "done": { const id = el.dataset.uid; if (S.done[id]) delete S.done[id]; else { S.done[id] = now(); toast("Đã hoàn thành bài ✓"); } save(); updateHeader(); pgLesson(id); renderTabs("lesson"); break; }
     case "lesson-practice": { const uid = el.dataset.uid, only = buildLessonKeys(uid, true).length > 0; startLessonPractice(uid, only); break; }
-    case "lesson-cards": FC.cat = "t"; FC.sub = "the"; FC.mode = "card"; FC.scope = el.dataset.uid; FC.kind = "sent"; FC.built = false; break;
+    case "lesson-cards": { const ids = lessonVocabIds(el.dataset.uid); LCGO = ids.length > 0; if (!LCGO) break; lnStop(); try { if (TTS.ok) ttsCancel(); } catch (e) { } FC.cat = "v"; VC.mode = "pick"; VC.pick = ids; VC.built = false; VC.i = 0; VC.flip = false; break; }
     case "lf-st": LF.st = el.dataset.v; document.querySelectorAll("#stChips .chip").forEach(c => c.classList.toggle("on", c.dataset.v === LF.st)); renderLessonList(); break;
     case "review-start": { startSession("review", buildReviewPack(20), { size: 20 }); break; }
     case "pset": { PS.scope = el.dataset.v; pgPractice(); break; }
@@ -2485,7 +2507,7 @@ document.addEventListener("click", e => {
   if ((a === "vc-flip" || a === "tr-flip") && e.target.closest(".vform, .tform")) return;
   if (a === "lesson-practice" || a === "lesson-cards") e.preventDefault();
   act(a, el);
-  if (a === "lesson-cards") { FC.cat = "t"; FC.sub = "the"; FC.mode = "card"; location.hash = "#/cards"; }
+  if (a === "lesson-cards" && LCGO) location.hash = "#/cards";
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches("input.tin")) { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); trCheck(); return; }
@@ -2799,7 +2821,7 @@ function hlRun() {
   try { hlPass(); } catch (e) { }
   if (HL_OBS) HL_OBS.observe(app, { childList: true, subtree: true, characterData: true });
 }
-function hlRefresh() { clearTimeout(HL_T); hlRun(); }
+function hlRefresh() { clearTimeout(HL_T); hlRun(); try { lessonFcSync(); } catch (e) { } }
 function hlInit() {
   HL_OBS = new MutationObserver(() => { clearTimeout(HL_T); HL_T = setTimeout(hlRun, 40); });
   hlRun();
