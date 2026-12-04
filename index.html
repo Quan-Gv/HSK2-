@@ -768,7 +768,7 @@ function migrate(o) {
   else b.nav.stage = 0;
   if (o.lp && typeof o.lp === "object") for (const k in o.lp) { const r = o.lp[k]; if (EB[k] && r && (r.s === "ok" || r.s === "wr")) b.lp[k] = { s: r.s, k: clamp(num(r.k, 0) | 0, 0, 2), lc: Math.max(0, num(r.lc, 0) | 0) }; }
   if (o.rv && typeof o.rv === "object") for (const k in o.rv) if (EB[k]) b.rv[k] = o.rv[k] ? 1 : 0;
-  if (Array.isArray(o.texts)) b.texts = o.texts.slice(0, 200).filter(t => t && typeof t === "object").map(t => ({ id: String(t.id || ("t" + Math.random().toString(36).slice(2, 9))).slice(0, 24), title: String(t.title || "").slice(0, 120), t: num(t.t, 0), kind: (t.kind === "dlg" || t.kind === "para") ? t.kind : "", blocks: (Array.isArray(t.blocks) ? t.blocks : []).slice(0, 500).filter(x => x && typeof x === "object").map(x => ({ h: String(x.h || "").slice(0, 3000), p: String(x.p || "").slice(0, 4000), v: String(x.v || "").slice(0, 4000) })) }));
+  if (Array.isArray(o.texts)) b.texts = o.texts.slice(0, 200).filter(t => t && typeof t === "object").map(t => ({ id: String(t.id || ("t" + Math.random().toString(36).slice(2, 9))).slice(0, 24), title: String(t.title || "").slice(0, 120), t: num(t.t, 0), kind: (t.kind === "dlg" || t.kind === "para") ? t.kind : "", blocks: (Array.isArray(t.blocks) ? t.blocks : []).slice(0, 500).filter(x => x && typeof x === "object").map(x => ({ h: String(x.h || "").slice(0, 3000), p: String(x.p || "").slice(0, 4000), v: String(x.v || "").slice(0, 4000) })), rx: (t.rx && typeof t.rx === "object") ? { zh: String(t.rx.zh || "").slice(0, 4000), py: String(t.rx.py || "").slice(0, 5000), vi: String(t.rx.vi || "").slice(0, 5000), ls: String(t.rx.ls || "").slice(0, 8000) } : null }));
   b.psid = Math.max(0, num(o.psid, 0) | 0);
   if (o.pr && typeof o.pr === "object" && Array.isArray(o.pr.keys)) { const ks = o.pr.keys.map(String).filter(k => itemInfo(k)); const i = clamp(num(o.pr.i, 0) | 0, 0, ks.length); if (ks.length && i < ks.length) b.pr = { sid: Math.max(0, num(o.pr.sid, 0) | 0), scope: String(o.pr.scope || "all"), only: !!o.pr.only, keys: ks, i, rq: (o.pr.rq && typeof o.pr.rq === "object") ? Object.fromEntries(Object.keys(o.pr.rq).filter(k => EB[k]).map(k => [k, 1])) : {} }; }
   b.createdAt = num(o.createdAt, b.createdAt);
@@ -2232,11 +2232,13 @@ function textById(id) { return S.texts.find(t => t.id === id); }
 function txOpenEdit(t) {
   TE.id = t ? t.id : ""; TE.title = t ? t.title : ""; TE.blocks = t ? t.blocks.map(b => ({ h: b.h, p: b.p, v: b.v })) : [{ h: "", p: "", v: "" }];
   TE.kind = t ? (t.kind || (bkRoles(bkUnits(t)).multi ? "dlg" : "para")) : "para";
+  TE.rx = t && t.rx ? { zh: t.rx.zh || "", py: t.rx.py || "", vi: t.rx.vi || "", ls: t.rx.ls || "" } : null;
   location.hash = "#/textedit"; if (location.hash === "#/textedit") route();
 }
 document.addEventListener("input", e => {
   const el = e.target; if (!el || !el.matches) return;
   if (el.id === "txTitle") TE.title = el.value;
+  else if (el.matches("textarea.tin") && el.closest("[data-rx]")) { if (TE.rx) TE.rx[el.dataset.f] = el.value; }
   else if (el.matches("textarea.tin")) { const c = el.closest("[data-bi]"), b = c && TE.blocks[Number(c.dataset.bi)]; if (b) b[el.dataset.f] = el.value; }
 });
 document.addEventListener("change", e => {
@@ -2472,7 +2474,8 @@ function act(a, el) {
     case "tx-cancel": TE.blocks = []; location.hash = "#/cards"; break;
     case "tx-badd": TE.blocks.push({ h: "", p: "", v: "" }); pgTextEdit(); break;
     case "tx-kind": { TE.kind = el.dataset.k === "dlg" ? "dlg" : "para"; document.querySelectorAll('#txKind [data-act="tx-kind"]').forEach(b => { const on = b.dataset.k === TE.kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }); const kh = $("#txKindHint"); if (kh) kh.innerHTML = txKindHint(TE.kind); break; }
-    case "tx-bins": TE.blocks.splice(Number(el.dataset.i) + 1, 0, { h: "", p: "", v: "" }); pgTextEdit(); break;
+    case "tx-rxadd": if (!TE.rx) { TE.rx = { zh: "", py: "", vi: "", ls: "" }; pgTextEdit(); } break;
+    case "tx-rxdel": { const d = () => { TE.rx = null; pgTextEdit(); }; if (TE.rx && (TE.rx.zh || TE.rx.py || TE.rx.vi || TE.rx.ls)) modal("Xóa đoạn 2?", "Toàn bộ nội dung bài khóa phản xạ sẽ bị xóa.", "Xóa", "primary", d); else d(); break; }
     case "tx-bdel": { const i = Number(el.dataset.i), b = TE.blocks[i]; const del = () => { TE.blocks.splice(i, 1); pgTextEdit(); }; if (b && (b.h || b.p || b.v)) modal("Xóa khối " + (i + 1) + "?", "Nội dung chữ Hán, pinyin và nghĩa của khối này sẽ bị xóa.", "Xóa", "primary", del); else del(); break; }
     case "tx-del": { const t = textById(el.dataset.id); if (t) modal("Xóa bài khóa?", "Xóa “" + esc(t.title) + "” cùng toàn bộ " + t.blocks.length + " khối nội dung? Không thể hoàn tác.", "Xóa", "primary", () => { S.texts = S.texts.filter(x => x.id !== t.id); save(); pgCards(); }); break; }
     case "tx-save": {
@@ -2480,7 +2483,13 @@ function act(a, el) {
       if (!title) { toast("Cần nhập tiêu đề bài khóa."); break; }
       if (!bl.length) { toast("Cần ít nhất một khối có nội dung."); break; }
       if (bl.some(b => !b.h.trim())) { toast("Mỗi khối cần có chữ Hán (app không tự ghép hay tạo phần còn thiếu)."); break; }
-      const rec = { id: TE.id || "t" + now().toString(36) + rnd(1e4).toString(36), title, t: now(), kind: TE.kind === "dlg" ? "dlg" : "para", blocks: bl.map(b => ({ h: b.h, p: b.p, v: b.v })) };
+      let rx = null;
+      if (TE.rx && (TE.rx.zh.trim() || TE.rx.py.trim() || TE.rx.vi.trim() || TE.rx.ls.trim())) {
+        if (!TE.rx.zh.trim() || !TE.rx.vi.trim()) { toast("Đoạn 2 cần có hội thoại tiếng Trung và bản dịch tiếng Việt."); break; }
+        if (!rxParseList(TE.rx.ls).length) { toast("Đoạn 2 cần danh sách từ thay thế (Việt – Hán – Pinyin)."); break; }
+        rx = { zh: TE.rx.zh.trim(), py: TE.rx.py.trim(), vi: TE.rx.vi.trim(), ls: TE.rx.ls.trim() };
+      }
+      const rec = { id: TE.id || "t" + now().toString(36) + rnd(1e4).toString(36), title, t: now(), kind: TE.kind === "dlg" ? "dlg" : "para", blocks: bl.map(b => ({ h: b.h, p: b.p, v: b.v })), rx };
       const k = S.texts.findIndex(t => t.id === rec.id); if (k >= 0) S.texts[k] = rec; else S.texts.unshift(rec);
       save(); FC.cat = "x"; TE.blocks = []; location.hash = "#/text/" + rec.id; break;
     }
@@ -2630,10 +2639,10 @@ function route() {
   if (page === "lesson" && !unitInTrack(UB[arg])) { S.nav.track = UB[arg].cmp ? "c" : "b"; save(); }
   if (page === "review") { location.hash = "#/practice"; return; }
   if (page === "session" && !Q) { location.hash = "#/practice"; return; }
-  const fn = { home: pgHome, lessons: pgLessons, lesson: pgLesson, practice: pgPractice, cards: pgCards, stats: pgStats, session: pgSession, text: pgText, texts: pgTexts, textedit: pgTextEdit }[page] || pgLessons;
+  const fn = { home: pgHome, lessons: pgLessons, lesson: pgLesson, practice: pgPractice, cards: pgCards, stats: pgStats, session: pgSession, text: pgText, texts: pgTexts, textedit: pgTextEdit, rx: pgRx }[page] || pgLessons;
   if (page !== "cards") { lnStop(); lnUi(false); }
   if (page !== "text") txStop(); const ws0 = $("#wsheet"); if (ws0) ws0.style.display = "none";
-  updateHeader(); renderTabs(/^text/.test(page) ? "texts" : page);
+  updateHeader(); renderTabs(/^(text|rx)/.test(page) ? "texts" : page);
   fn(arg);
   if (["lessons", "practice", "review", "stats"].includes(page)) { const f = app.firstElementChild; if (f) f.insertAdjacentHTML("afterbegin", trackStrip()); }
   refreshMascots();
@@ -2821,7 +2830,7 @@ function hlRun() {
   try { hlPass(); } catch (e) { }
   if (HL_OBS) HL_OBS.observe(app, { childList: true, subtree: true, characterData: true });
 }
-function hlRefresh() { clearTimeout(HL_T); hlRun(); try { lessonFcSync(); } catch (e) { } }
+function hlRefresh() { clearTimeout(HL_T); hlRun(); try { lessonFcSync(); } catch (e) { } try { txFcSync(); } catch (e) { } }
 function hlInit() {
   HL_OBS = new MutationObserver(() => { clearTimeout(HL_T); HL_T = setTimeout(hlRun, 40); });
   hlRun();
@@ -2836,7 +2845,7 @@ function bkSenHTML(u, i) {
 /* ---------- Danh sách bài khóa ---------- */
 function pgTexts() {
   const L = S.texts.map(t => `<div class="card" style="display:flex;align-items:center;gap:8px;margin:8px 0"><a href="#/text/${t.id}" style="flex:1;min-width:0;text-decoration:none;color:inherit"><b>${esc(t.title)}</b><div class="tiny muted">${bkUnits(t).length} câu · ${bkRoles(bkUnits(t)).multi ? "💬 Hội thoại" : "📄 Đoạn văn"}</div></a><button class="btn icon sm" data-act="tx-edit" data-id="${t.id}" aria-label="Sửa bài khóa">${ico("edit")}</button><button class="btn icon sm" data-act="bk-del" data-id="${t.id}" aria-label="Xóa bài khóa">${ico("trash")}</button></div>`).join("");
-  setPage(`<div class="bk"><div class="row sp" style="margin-top:6px"><h2 class="sec" style="margin:6px 2px">Bài khóa</h2><button class="btn sm primary k3" data-act="tx-new">${ico("plus")} Thêm bài khóa</button></div>${L || '<div class="card muted small" style="text-align:center;padding:28px 14px">Chưa có bài khóa nào.<br>Bấm “Thêm bài khóa” để nhập chữ Hán, pinyin và nghĩa tiếng Việt.</div>'}</div>`);
+  setPage(`<div class="bk"><div class="row sp" style="margin-top:6px"><h2 class="sec" style="margin:6px 2px">Bài khóa</h2><button class="btn sm primary k3" data-act="tx-new">${ico("plus")} Thêm bài khóa</button></div>${L || '<div class="card muted small" style="text-align:center;padding:28px 14px">Chưa có bài khóa nào.</div>'}</div>`);
 }
 /* ---------- 5 tùy chọn giọng cho 2 nhân vật chính ----------
    Lấy các giọng tiếng Trung có trên thiết bị; nếu chưa đủ 5 giọng thì cùng một giọng được đổi cao độ (cao/trầm) để phân biệt. */
@@ -2869,22 +2878,22 @@ function pgText(id) {
   TX.id = id; TX.py = false; TX.vi = false; TP.loop = 0; txStop(); TP.i = 0; TP.silent = false; TP.rate = S.settings.rate || 1;
   const U = bkUnits(t), R = bkRoles(U); TX.role = -1; const sen = U.map(bkSenHTML).join("");
   let hint = "";
-  if (R.multi) { if (!S.settings.bkHintId) { S.settings.bkHintId = id; save(); } if (S.settings.bkHintId === id) hint = `<div class="bkhint tiny">💡 Chọn vai của bạn rồi bấm ▶. Đến lượt vai đó, ô thoại sẽ chạy màu từ trái sang phải: hãy đọc to câu thoại trong thời gian ấy. Đọc xong sớm thì chạm vào ô thoại để sang câu tiếp. Chọn “Chỉ nghe” để nghe cả bài.</div>`; }
+  if (false) { if (!S.settings.bkHintId) { S.settings.bkHintId = id; save(); } if (S.settings.bkHintId === id) hint = `<div class="bkhint tiny">💡 Chọn vai của bạn rồi bấm ▶. Đến lượt vai đó, ô thoại sẽ chạy màu từ trái sang phải: hãy đọc to câu thoại trong thời gian ấy. Đọc xong sớm thì chạm vào ô thoại để sang câu tiếp. Chọn “Chỉ nghe” để nghe cả bài.</div>`; }
   const roleBar = R.multi ? `<div class="bkbar" id="bkRoles"><span class="small muted" style="align-self:center">Vai của bạn:</span><button class="chip on" data-act="bk-role" data-r="-1">🎧 Chỉ nghe</button>${R.mains.map((sp, k) => `<button class="chip" data-act="bk-role" data-r="${k}">🎤 ${esc(R.nm[sp] || ("Vai " + (k + 1)))}</button>`).join("")}</div>` : "";
   const ro = r => `<option value="${r}" ${TP.rate === r ? "selected" : ""}>${r}×</option>`;
   setPage(`<div class="bk"><a href="#/texts" class="small">← Bài khóa</a><h2>${esc(t.title)}</h2>
-  <div class="tiny muted" style="margin-bottom:6px">Bôi chọn chữ Hán để thêm vào thẻ từ vựng · từ được tô nổi bật là từ bạn đã thêm, chạm để xem pinyin và nghĩa · ▶ cạnh câu để nghe riêng câu đó.</div>
+  <div class="grid2 txacts" style="margin:8px 0 10px">${txFcHtml(t)}${t.rx ? `<a class="btn primary" href="#/rx/${esc(t.id)}">⚡ Luyện phản xạ</a>` : `<button class="btn" type="button" disabled>⚡ Luyện phản xạ</button>`}</div>
   ${hint}${roleBar}<div class="bkbody nopy novi" id="txBody">${sen}</div>
   <div class="tdock"><div class="tbar one"><button class="chip" data-act="bk-tog" data-v="py" aria-label="Hiện/ẩn pinyin">Pinyin</button><button class="chip" data-act="bk-tog" data-v="vi" aria-label="Hiện/ẩn nghĩa">Nghĩa</button><button class="btn rp" data-act="bk-replay" aria-label="Phát lại từ đầu" title="Lại từ đầu">${ico("undo")}</button><button class="btn primary" id="tPlay" data-act="bk-play" aria-label="Nghe">${ico("play")}</button><button class="chip ic" id="tLoop" data-act="bk-loop" aria-label="Lặp: tắt" title="Lặp: tắt">${ico("loop")}</button><select id="tRate" aria-label="Tốc độ đọc">${[0.6, 0.75, 1, 1.25].map(ro).join("")}</select></div></div></div>`);
   bkLoopUi();
 }
 /* ---------- Trang sửa ---------- */
-function txKindHint(k) { return k === "dlg" ? "Mỗi lượt thoại một dòng: <b>Tên：câu nói</b> (小明：你好！) hoặc gạch đầu dòng (- 你好！). Nếu không ghi tên, app tự xen kẽ vai A và B theo từng dòng. Pinyin và Nghĩa viết cùng cách, mỗi lượt một dòng." : "Đọc liền như một đoạn, không chia vai và không chọn vai luyện nói."; }
+function txKindHint(k) { return ""; } function txKindHintOld(k) { return k === "dlg" ? "Mỗi lượt thoại một dòng: <b>Tên：câu nói</b> (小明：你好！) hoặc gạch đầu dòng (- 你好！). Nếu không ghi tên, app tự xen kẽ vai A và B theo từng dòng. Pinyin và Nghĩa viết cùng cách, mỗi lượt một dòng." : "Đọc liền như một đoạn, không chia vai và không chọn vai luyện nói."; }
 function pgTextEdit() {
   if (!TE.blocks.length) { location.hash = "#/texts"; return; }
   const lab = t => `<label class="tiny muted" style="display:block;margin-top:8px">${t}</label>`;
-  const bl = TE.blocks.map((b, i) => `<div class="card" data-bi="${i}"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn ${i + 1}</b><span><button class="btn icon sm" data-act="tx-bins" data-i="${i}" title="Chèn đoạn bên dưới" aria-label="Chèn đoạn bên dưới">${ico("plus")}</button> <button class="btn icon sm" data-act="tx-bdel" data-i="${i}" title="Xóa đoạn" aria-label="Xóa đoạn" ${TE.blocks.length < 2 ? "disabled" : ""}>${ico("trash")}</button></span></div>${lab("Chữ Hán")}<textarea class="tin" data-f="h" rows="3" lang="zh-CN">${esc(b.h)}</textarea>${lab("Pinyin")}<textarea class="tin" data-f="p" rows="3">${esc(b.p)}</textarea>${lab("Nghĩa tiếng Việt")}<textarea class="tin" data-f="v" rows="3">${esc(b.v)}</textarea></div>`).join("");
-  setPage(`<div class="bk"><a href="#/texts" class="small">← Hủy, quay lại</a><h2>${TE.id ? "Sửa bài khóa" : "Thêm bài khóa"}</h2>${lab("Tiêu đề")}<input type="text" id="txTitle" value="${esc(TE.title)}" placeholder="Ví dụ: Bài 20 – Tôi đi thư viện">${lab("Loại bài khóa")}<div class="bkbar" id="txKind" style="margin:4px 0"><button type="button" class="chip ${TE.kind === "dlg" ? "" : "on"}" data-act="tx-kind" data-k="para" aria-pressed="${TE.kind !== "dlg"}">📄 Đoạn văn</button><button type="button" class="chip ${TE.kind === "dlg" ? "on" : ""}" data-act="tx-kind" data-k="dlg" aria-pressed="${TE.kind === "dlg"}">💬 Hội thoại</button></div><div class="tiny muted" id="txKindHint">${txKindHint(TE.kind)}</div>${bl}
+  const bl = TE.blocks.map((b, i) => `<div class="card" data-bi="${i}"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn ${i + 1}</b><span>${(!TE.rx && i === TE.blocks.length - 1) ? `<button class="btn icon sm" data-act="tx-rxadd" title="Thêm đoạn 2 (bài khóa phản xạ)" aria-label="Thêm đoạn 2 (bài khóa phản xạ)">${ico("plus")}</button> ` : ""}<button class="btn icon sm" data-act="tx-bdel" data-i="${i}" title="Xóa đoạn" aria-label="Xóa đoạn" ${TE.blocks.length < 2 ? "disabled" : ""}>${ico("trash")}</button></span></div>${lab("Chữ Hán")}<textarea class="tin" data-f="h" rows="3" lang="zh-CN">${esc(b.h)}</textarea>${lab("Pinyin")}<textarea class="tin" data-f="p" rows="3">${esc(b.p)}</textarea>${lab("Nghĩa tiếng Việt")}<textarea class="tin" data-f="v" rows="3">${esc(b.v)}</textarea></div>`).join("");
+  setPage(`<div class="bk"><a href="#/texts" class="small">← Hủy, quay lại</a><h2>${TE.id ? "Sửa bài khóa" : "Thêm bài khóa"}</h2>${lab("Tiêu đề")}<input type="text" id="txTitle" value="${esc(TE.title)}" placeholder="Ví dụ: Bài 20 – Tôi đi thư viện">${lab("Loại bài khóa")}<div class="bkbar" id="txKind" style="margin:4px 0"><button type="button" class="chip ${TE.kind === "dlg" ? "" : "on"}" data-act="tx-kind" data-k="para" aria-pressed="${TE.kind !== "dlg"}">📄 Đoạn văn</button><button type="button" class="chip ${TE.kind === "dlg" ? "on" : ""}" data-act="tx-kind" data-k="dlg" aria-pressed="${TE.kind === "dlg"}">💬 Hội thoại</button></div>${bl}${rxCardHtml()}
   <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" style="flex:1" data-act="tx-save">💾 Lưu bài khóa</button><button class="btn" data-act="bk-cancel">Hủy</button></div></div>`);
 }
 /* ---------- Phát âm + highlight chạy theo từng chữ Hán và pinyin ---------- */
@@ -3767,6 +3776,176 @@ function noteClearFmt() { noteFocus(); document.execCommand("removeFormat", fals
 { const _rt2 = renderTabs; renderTabs = function (cur) { _rt2(cur); try { sideApply(); } catch (e) { } }; }
 sideApply();
 hlInit();
+/* ============ BÀI KHÓA PHẢN XẠ (Đoạn 2) ============ */
+function rxNorm(s) { return String(s || "").normalize("NFC"); }
+/* Danh sách thay thế: mỗi dòng "Việt – Hán – Pinyin"; các nhóm cách nhau bằng dòng trống */
+function rxParseList(ls) {
+  const out = []; let g = 0, cur = false;
+  String(ls || "").split(/\r?\n/).forEach(raw => {
+    const line = rxNorm(raw).trim();
+    if (!line || /^#/.test(line)) { if (cur) { g++; cur = false; } return; }
+    const m = line.match(/[一-鿿]+/); if (!m) return;
+    const vi = line.slice(0, m.index).replace(/^(?:[•*\-–]\s+|\d+[.)]\s+)/, "").replace(/[\s\-–—|:\t]+$/, "").trim();
+    const py = line.slice(m.index + m[0].length).replace(/^[\s\-–—|:\t]+/, "").trim();
+    if (!vi) return;
+    out.push({ g, vi, zh: m[0], py }); cur = true;
+  });
+  return out;
+}
+function rxCardHtml() {
+  if (!TE.rx) return "";
+  const lab = t => `<label class="tiny muted" style="display:block;margin-top:8px">${t}</label>`;
+  const f = (k, label, ph, rows, zh) => lab(label) + `<textarea class="tin" data-f="${k}" rows="${rows}"${zh ? ' lang="zh-CN"' : ""} placeholder="${esc(ph)}">${esc(TE.rx[k])}</textarea>`;
+  return `<div class="card" data-rx="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 2 · Bài khóa phản xạ</b><button class="btn icon sm" data-act="tx-rxdel" title="Xóa đoạn 2" aria-label="Xóa đoạn 2">${ico("trash")}</button></div>${f("zh", "Hội thoại tiếng Trung", "", 5, 1)}${f("py", "Pinyin", "", 5)}${f("vi", "Bản dịch tiếng Việt", "", 5)}${f("ls", "Từ vựng thay thế", "Tiếng Việt – 汉字 – pinyin\n(mỗi từ một dòng, các nhóm cách nhau một dòng trống)", 6)}</div>`;
+}
+
+/* ---- Flashcards của bài khóa: từ trong thẻ từ vựng xuất hiện ở các câu (kể cả hội thoại phản xạ) ---- */
+function rxStripSpk(l) { return l.replace(/^\s*[^：:\n]{1,12}[：:]\s*/, ""); }
+function textVocabIds(t) {
+  if (!t || !S.vocab || !S.vocab.length) return [];
+  let corpus = ""; try { corpus = bkUnits(t).map(u => u.h).join("\n"); } catch (e) { corpus = (t.blocks || []).map(b => b.h).join("\n"); }
+  if (t.rx) corpus += "\n" + String(t.rx.zh || "").split(/\n/).map(rxStripSpk).join("\n");
+  const ids = new Set(); S.vocab.forEach(v => { if (v.zh && corpus.includes(v.zh)) ids.add(v.id); });
+  return [...ids];
+}
+function txFcHtml(t) {
+  const n = textVocabIds(t).length;
+  return `<button type="button" id="txFc" class="btn" data-act="tx-fc" data-id="${esc(t.id)}"${n ? "" : ' aria-disabled="true" tabindex="-1"'}>${cardIcon()} Flashcards (${n})</button>`;
+}
+function txFcSync() {
+  const el = document.getElementById("txFc"); if (!el || !/^#\/text\//.test(location.hash)) return;
+  const t = textById(el.dataset.id); if (!t) return;
+  const d = document.createElement("div"); d.innerHTML = txFcHtml(t); if (d.firstChild) el.replaceWith(d.firstChild);
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest('[data-act="tx-fc"]'); if (!el) return;
+  const ids = textVocabIds(textById(el.dataset.id)); if (!ids.length) return;
+  try { lnStop(); } catch (x) { } try { txStop(); } catch (x) { } try { if (TTS.ok) ttsCancel(); } catch (x) { }
+  FC.cat = "v"; VC.mode = "pick"; VC.pick = ids; VC.built = false; VC.i = 0; VC.flip = false;
+  location.hash = "#/cards";
+});
+
+/* ---- Cửa sổ Luyện phản xạ ---- */
+const RX = { id: "", items: [], act: [], lines: [], map: new Map(), viRe: null, zhRe: null, pyRe: null, byVi: new Map(), byZh: new Map(), byPy: new Map() };
+function rxEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function rxCap(from, to) { return /^\p{Lu}/u.test(from) && to ? to.charAt(0).toUpperCase() + to.slice(1) : to; }
+function rxKey(s) { return rxNorm(s).toLowerCase().replace(/\s+/g, ""); }
+function rxShuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function rxBuild(t) {
+  const r = t.rx, items = rxParseList(r.ls), L = s => rxNorm(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const zh = L(r.zh), py = L(r.py), vi = L(r.vi), n = Math.max(zh.length, py.length, vi.length);
+  RX.lines = Array.from({ length: n }, (_, i) => ({ zh: zh[i] || "", py: py[i] || "", vi: vi[i] || "" }));
+  RX.items = items;
+  const B = "(^|[^\\p{L}\\p{N}])", A = "(?![\\p{L}\\p{N}])";
+  RX.byVi = new Map(); items.forEach(x => { const k = x.vi.toLowerCase(); if (!RX.byVi.has(k)) RX.byVi.set(k, x); });
+  const vs = [...RX.byVi.values()].sort((a, b) => b.vi.length - a.vi.length);
+  RX.viRe = vs.length ? new RegExp(B + "(" + vs.map(x => rxEsc(x.vi)).join("|") + ")" + A, "giu") : null;
+  const act = new Set();
+  if (RX.viRe) { const all = vi.join("\n"); let m; RX.viRe.lastIndex = 0; while ((m = RX.viRe.exec(all))) { const it = RX.byVi.get(m[2].toLowerCase()); if (it) act.add(it); } }
+  RX.act = [...act];
+  RX.byZh = new Map(); RX.act.forEach(x => { if (!RX.byZh.has(x.zh)) RX.byZh.set(x.zh, x); });
+  const zs = [...RX.byZh.keys()].sort((a, b) => b.length - a.length);
+  RX.zhRe = zs.length ? new RegExp(zs.map(rxEsc).join("|"), "gu") : null;
+  RX.byPy = new Map(); RX.act.forEach(x => { const k = rxKey(x.py); if (k && !RX.byPy.has(k)) RX.byPy.set(k, x); });
+  const ps = [...RX.byPy.keys()].sort((a, b) => b.length - a.length);
+  RX.pyRe = ps.length ? new RegExp("(^|[^\\p{L}\\p{M}])(" + ps.map(k => [...k].map(rxEsc).join("\\s*")).join("|") + ")(?![\\p{L}\\p{M}])", "giu") : null;
+}
+/* Gán ngẫu nhiên: mỗi từ đang dùng trong hội thoại → một từ khác cùng nhóm (cố gắng không trùng nhau) */
+function rxNewMap(fresh) {
+  const m = new Map(), byG = {};
+  RX.act.forEach(x => (byG[x.g] = byG[x.g] || []).push(x));
+  Object.keys(byG).forEach(g => {
+    const members = RX.items.filter(x => x.g === Number(g)), used = new Set();
+    rxShuffle(byG[g]).forEach(o => {
+      let c = rxShuffle(members.filter(x => x !== o && !used.has(x)));
+      if (!c.length) c = members.filter(x => x !== o);
+      const pick = fresh && c.length ? c[0] : o; used.add(pick); m.set(o, pick);
+    });
+  });
+  RX.map = m;
+}
+function rxLineVi(s) {
+  if (!RX.viRe) return esc(s);
+  let out = "", last = 0, m; RX.viRe.lastIndex = 0;
+  while ((m = RX.viRe.exec(s))) {
+    const it = RX.byVi.get(m[2].toLowerCase()); if (!it) continue;
+    const st = m.index + m[1].length, nw = RX.map.get(it) || it, txt = nw === it ? m[2] : rxCap(m[2], nw.vi);
+    out += esc(s.slice(last, st)) + `<b class="rxw" data-g="${it.g}" data-n="${RX.items.indexOf(nw)}" tabindex="0">${esc(txt)}</b>`;
+    last = st + m[2].length;
+  }
+  return out + esc(s.slice(last));
+}
+function rxLineZh(s) {
+  return RX.zhRe ? esc(s.replace(RX.zhRe, w => { const it = RX.byZh.get(w), nw = it && RX.map.get(it); return nw ? nw.zh : w; })) : esc(s);
+}
+function rxLinePy(s) {
+  return RX.pyRe ? esc(s.replace(RX.pyRe, (all, pre, w) => { const it = RX.byPy.get(rxKey(w)), nw = it && RX.map.get(it); return nw && nw !== it && nw.py ? pre + rxCap(w, nw.py) : all; })) : esc(s);
+}
+function rxBodyHtml() {
+  return RX.lines.map(l => `<div class="rxl">${l.vi ? `<div class="rxv">${rxLineVi(l.vi)}</div>` : ""}${l.zh ? `<div class="rxz zh" lang="zh-CN">${rxLineZh(l.zh)}</div>` : ""}${l.py ? `<div class="rxy">${rxLinePy(l.py)}</div>` : ""}</div>`).join("");
+}
+function pgRx(id) {
+  const t = textById(id); if (!t || !t.rx) { location.hash = "#/texts"; return; }
+  RX.id = id; rxBuild(t); rxNewMap(false); rxPopClose();
+  setPage(`<div class="bk rxp"><a href="#/text/${esc(id)}" class="small">← ${esc(t.title)}</a><h2>Luyện phản xạ</h2>
+  <div class="rxbar"><button class="btn primary" type="button" data-act="rx-new">🔄 Phiên mới</button><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button></div>
+  <div class="bkbody rxbody" id="rxBody">${rxBodyHtml()}</div></div>`);
+}
+function rxPopClose() { const p = document.getElementById("rxpop"); if (p) { p.style.display = "none"; p.dataset.for = ""; } }
+function rxPop(w) {
+  let p = document.getElementById("rxpop");
+  if (!p) { p = document.createElement("div"); p.id = "rxpop"; document.body.appendChild(p); }
+  const key = w.dataset.g + ":" + w.dataset.n + ":" + w.offsetLeft + ":" + w.offsetTop;
+  if (p.style.display === "block" && p.dataset.for === key) { rxPopClose(); return; }
+  const g = Number(w.dataset.g), cur = Number(w.dataset.n);
+  p.innerHTML = RX.items.map((x, i) => ({ x, i })).filter(o => o.x.g === g).map(o => `<div class="rxr${o.i === cur ? " cur" : ""}"><span class="a zh" lang="zh-CN">${esc(o.x.zh)}</span><span class="b">${esc(o.x.py)}</span><span class="c">${esc(o.x.vi)}</span></div>`).join("");
+  p.dataset.for = key; p.style.display = "block";
+  const r = w.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), Math.max(8, innerWidth - pw - 8));
+  let top = r.bottom + 9, dn = true; if (top + ph > innerHeight - 8) { top = r.top - ph - 9; dn = false; }
+  p.classList.toggle("dn", dn); p.style.left = left + "px"; p.style.top = Math.max(8, top) + "px"; p.style.setProperty("--ax", Math.min(Math.max(14, r.left + r.width / 2 - left), pw - 14) + "px");
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("[data-act^='rx-']");
+  if (el) {
+    const a = el.dataset.act;
+    if (a === "rx-new") { rxNewMap(true); const b = document.getElementById("rxBody"); if (b) b.innerHTML = rxBodyHtml(); rxPopClose(); }
+    else if (a === "rx-tog") { const b = document.getElementById("rxBody"); if (b) { const on = b.classList.toggle(el.dataset.v); el.classList.toggle("on", on); el.setAttribute("aria-pressed", String(on)); } }
+    return;
+  }
+  const w = e.target.closest && e.target.closest(".rxw");
+  if (w) { rxPop(w); return; }
+  if (!(e.target.closest && e.target.closest("#rxpop"))) rxPopClose();
+});
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("rxw")) { e.preventDefault(); rxPop(e.target); } if (e.key === "Escape") rxPopClose(); });
+window.addEventListener("hashchange", rxPopClose);
+window.addEventListener("scroll", rxPopClose, { passive: true });
+(function () {
+  const s = document.createElement("style");
+  s.textContent = `
+.txacts .btn{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.btn.icon[data-act="tx-rxdel"]{background:rgba(217,107,107,.13);color:#b84a4a;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 0 0 .5px rgba(217,107,107,.22),0 4px 14px rgba(217,107,107,.14)}
+.rxbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px}
+.rxbody{padding:4px}
+.rxl{padding:12px 10px;border-bottom:1px dashed var(--line)}
+.rxl:last-child{border-bottom:0}
+.rxv{font-size:17px;line-height:1.7;color:var(--ink)}
+.rxw{font-weight:800;color:var(--gd);background:var(--g1);border-bottom:2px solid var(--g4);border-radius:6px;padding:0 4px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rxz{margin-top:6px}
+.rxy{font-size:14px;color:var(--py);margin-top:2px;line-height:1.5}
+#rxBody:not(.hz) .rxz,#rxBody:not(.hp) .rxy{display:none}
+#rxpop{position:fixed;z-index:880;display:none;min-width:150px;max-width:calc(100vw - 16px);background:#fff;border:1px solid var(--g3,#9fd94f);border-radius:12px;padding:6px 4px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+#rxpop .rxr{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:baseline;padding:5px 10px;border-radius:8px}
+#rxpop .rxr.cur{background:var(--g1)}
+#rxpop .a{font-size:20px;grid-row:1/3}
+#rxpop .b{font-size:13px;font-weight:700;color:var(--py)}
+#rxpop .c{font-size:12px;color:var(--muted)}
+#rxpop::after{content:"";position:absolute;left:var(--ax,50%);bottom:-6px;width:10px;height:10px;background:#fff;border-right:1px solid var(--g3,#9fd94f);border-bottom:1px solid var(--g3,#9fd94f);transform:translateX(-50%) rotate(45deg)}
+#rxpop.dn::after{bottom:auto;top:-6px;transform:translateX(-50%) rotate(225deg)}
+`;
+  document.head.appendChild(s);
+})();
+
 route();
 /* ============ SPLASH ============ */
 (function () {
