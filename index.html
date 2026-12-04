@@ -2233,6 +2233,7 @@ function txOpenEdit(t) {
   TE.id = t ? t.id : ""; TE.title = t ? t.title : ""; TE.blocks = t ? t.blocks.map(b => ({ h: b.h, p: b.p, v: b.v })) : [{ h: "", p: "", v: "" }];
   TE.kind = t ? (t.kind || (bkRoles(bkUnits(t)).multi ? "dlg" : "para")) : "para";
   TE.rx = t && t.rx ? { pkg: t.rx.pkg || "" } : null;
+  TE.pkg1 = t ? bkToPkg(t) : "";
   location.hash = "#/textedit"; if (location.hash === "#/textedit") route();
 }
 document.addEventListener("input", e => {
@@ -2479,17 +2480,17 @@ function act(a, el) {
     case "tx-bdel": { const i = Number(el.dataset.i), b = TE.blocks[i]; const del = () => { TE.blocks.splice(i, 1); pgTextEdit(); }; if (b && (b.h || b.p || b.v)) modal("Xóa khối " + (i + 1) + "?", "Nội dung chữ Hán, pinyin và nghĩa của khối này sẽ bị xóa.", "Xóa", "primary", del); else del(); break; }
     case "tx-del": { const t = textById(el.dataset.id); if (t) modal("Xóa bài khóa?", "Xóa “" + esc(t.title) + "” cùng toàn bộ " + t.blocks.length + " khối nội dung? Không thể hoàn tác.", "Xóa", "primary", () => { S.texts = S.texts.filter(x => x.id !== t.id); save(); pgCards(); }); break; }
     case "tx-save": {
-      const title = TE.title.trim(), bl = TE.blocks.filter(b => b.h.trim() || b.p.trim() || b.v.trim());
+      const P1 = bkParsePkg(TE.pkg1), title = TE.title.trim() || P1.title;
       if (!title) { toast("Cần nhập tiêu đề bài khóa."); break; }
-      if (!bl.length) { toast("Cần ít nhất một khối có nội dung."); break; }
-      if (bl.some(b => !b.h.trim())) { toast("Mỗi khối cần có chữ Hán (app không tự ghép hay tạo phần còn thiếu)."); break; }
+      if (P1.errors.length) { toast("Bài khóa: " + P1.errors[0]); break; }
+      const bl = [{ h: P1.zh.join("\n"), p: P1.py.join("\n"), v: P1.vi.join("\n") }];
       let rx = null;
       if (TE.rx && TE.rx.pkg.trim()) {
         const P = rxParsePkg(TE.rx.pkg);
         if (P.errors.length) { toast("Gói phản xạ: " + P.errors[0]); break; }
         rx = { pkg: TE.rx.pkg.trim() };
       }
-      const rec = { id: TE.id || "t" + now().toString(36) + rnd(1e4).toString(36), title, t: now(), kind: TE.kind === "dlg" ? "dlg" : "para", blocks: bl.map(b => ({ h: b.h, p: b.p, v: b.v })), rx };
+      const rec = { id: TE.id || "t" + now().toString(36) + rnd(1e4).toString(36), title, t: now(), kind: P1.kind, blocks: bl, rx };
       const k = S.texts.findIndex(t => t.id === rec.id); if (k >= 0) S.texts[k] = rec; else S.texts.unshift(rec);
       save(); FC.cat = "x"; TE.blocks = []; location.hash = "#/text/" + rec.id; break;
     }
@@ -2882,14 +2883,14 @@ function pgText(id) {
   const roleBar = R.multi ? `<div class="bkbar" id="bkRoles"><span class="small muted" style="align-self:center">Vai của bạn:</span><button class="chip on" data-act="bk-role" data-r="-1">🎧 Chỉ nghe</button>${R.mains.map((sp, k) => `<button class="chip" data-act="bk-role" data-r="${k}">🎤 ${esc(R.nm[sp] || ("Vai " + (k + 1)))}</button>`).join("")}</div>` : "";
   const ro = r => `<option value="${r}" ${TP.rate === r ? "selected" : ""}>${r}×</option>`;
   setPage(`<div class="bk"><a href="#/texts" class="small">← Bài khóa</a><h2>${esc(t.title)}</h2>
-  <div class="grid2 txacts" style="margin:8px 0 10px">${txFcHtml(t)}${t.rx ? `<a class="btn primary" href="#/rx/${esc(t.id)}">⚡ Luyện phản xạ</a>` : `<button class="btn" type="button" disabled>⚡ Luyện phản xạ</button>`}</div>
+  <div class="grid2 txacts${t.rx ? "" : " one"}" style="margin:8px 0 10px">${txFcHtml(t)}${t.rx ? `<a class="btn primary" href="#/rx/${esc(t.id)}">⚡ Luyện phản xạ</a>` : ""}</div>
   ${hint}${roleBar}<div class="bkbody nopy novi" id="txBody">${sen}</div>
   <div class="tdock"><div class="tbar one"><button class="chip" data-act="bk-tog" data-v="py" aria-label="Hiện/ẩn pinyin">Pinyin</button><button class="chip" data-act="bk-tog" data-v="vi" aria-label="Hiện/ẩn nghĩa">Nghĩa</button><button class="btn rp" data-act="bk-replay" aria-label="Phát lại từ đầu" title="Lại từ đầu">${ico("undo")}</button><button class="btn primary" id="tPlay" data-act="bk-play" aria-label="Nghe">${ico("play")}</button><button class="chip ic" id="tLoop" data-act="bk-loop" aria-label="Lặp: tắt" title="Lặp: tắt">${ico("loop")}</button><select id="tRate" aria-label="Tốc độ đọc">${[0.6, 0.75, 1, 1.25].map(ro).join("")}</select></div></div></div>`);
   bkLoopUi();
 }
 /* ---------- Trang sửa ---------- */
 function txKindHint(k) { return ""; } function txKindHintOld(k) { return k === "dlg" ? "Mỗi lượt thoại một dòng: <b>Tên：câu nói</b> (小明：你好！) hoặc gạch đầu dòng (- 你好！). Nếu không ghi tên, app tự xen kẽ vai A và B theo từng dòng. Pinyin và Nghĩa viết cùng cách, mỗi lượt một dòng." : "Đọc liền như một đoạn, không chia vai và không chọn vai luyện nói."; }
-function pgTextEdit() {
+function pgTextEditOld() {
   if (!TE.blocks.length) { location.hash = "#/texts"; return; }
   const lab = t => `<label class="tiny muted" style="display:block;margin-top:8px">${t}</label>`;
   const bl = TE.blocks.map((b, i) => `<div class="card" data-bi="${i}"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn ${i + 1}</b><span>${(!TE.rx && i === TE.blocks.length - 1) ? `<button class="btn icon sm" data-act="tx-rxadd" title="Thêm đoạn 2 (bài khóa phản xạ)" aria-label="Thêm đoạn 2 (bài khóa phản xạ)">${ico("plus")}</button> ` : ""}<button class="btn icon sm" data-act="tx-bdel" data-i="${i}" title="Xóa đoạn" aria-label="Xóa đoạn" ${TE.blocks.length < 2 ? "disabled" : ""}>${ico("trash")}</button></span></div>${lab("Chữ Hán")}<textarea class="tin" data-f="h" rows="3" lang="zh-CN">${esc(b.h)}</textarea>${lab("Pinyin")}<textarea class="tin" data-f="p" rows="3">${esc(b.p)}</textarea>${lab("Nghĩa tiếng Việt")}<textarea class="tin" data-f="v" rows="3">${esc(b.v)}</textarea></div>`).join("");
@@ -3854,7 +3855,7 @@ function rxCleanLoad(rx) {
 }
 function rxCardHtml() {
   if (!TE.rx) return "";
-  return `<div class="card" data-rx="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 2 · Bài khóa phản xạ</b><button class="btn icon sm" data-act="tx-rxdel" title="Xóa đoạn 2" aria-label="Xóa đoạn 2">${ico("trash")}</button></div><label class="tiny muted" style="display:block;margin-top:8px">Gói bài phản xạ</label><textarea class="tin" data-f="pkg" rows="16" lang="zh-CN" spellcheck="false">${esc(TE.rx.pkg)}</textarea><div class="tiny" id="rxStat" style="margin-top:6px">${esc(rxStatText(TE.rx.pkg))}</div></div>`;
+  return `<div class="card" data-rx="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 2 · Bài khóa phản xạ</b><button class="btn icon sm" data-act="tx-rxdel" title="Xóa đoạn 2" aria-label="Xóa đoạn 2">${ico("trash")}</button></div>${promptBox("p2")}<textarea class="tin" data-f="pkg" rows="16" lang="zh-CN" spellcheck="false">${esc(TE.rx.pkg)}</textarea><div class="tiny" id="rxStat" style="margin-top:6px">${esc(rxStatText(TE.rx.pkg))}</div></div>`;
 }
 document.addEventListener("input", e => {
   const el = e.target; if (!el || !el.matches || !el.matches("textarea.tin") || !el.closest("[data-rx]")) return;
@@ -3912,7 +3913,7 @@ function rxBodyHtml() {
   const n = Math.max(p.zh.length, p.py.length, p.vi.length);
   return Array.from({ length: n }, (_, i) => {
     const zh = p.zh[i] || "", py = p.py[i] || "", vi = p.vi[i] || "";
-    return `<div class="rxl">${vi ? `<div class="rxv">${rxViHtml(vi)}</div>` : ""}${(zh || py) ? `<div class="rxs">${zh ? speakBtn(rxSay(zh)) : ""}<div class="rxt">${zh ? `<div class="rxz zh" lang="zh-CN">${esc(zh)}</div>` : ""}${py ? `<div class="rxy">${esc(py)}</div>` : ""}</div></div>` : ""}</div>`;
+    return `<div class="rxl">${vi ? `<div class="rxv">${rxViHtml(vi)}</div>` : ""}${(zh || py) ? `<div class="rxs">${zh ? `<button type="button" class="splay rxplay" data-act="speak" data-zh="${esc(rxSay(zh))}" aria-label="Nghe câu này">${ico("play")}</button>` : ""}<div class="rxt">${zh ? `<div class="rxz zh" lang="zh-CN">${esc(zh)}</div>` : ""}${py ? `<div class="rxy">${esc(py)}</div>` : ""}</div></div>` : ""}</div>`;
   }).join("");
 }
 function pgRx(id) {
@@ -3930,8 +3931,7 @@ function rxPop(w) {
   if (!el) { el = document.createElement("div"); el.id = "rxpop"; document.body.appendChild(el); }
   const key = RX.i + ":" + w.dataset.k + ":" + w.offsetLeft + ":" + w.offsetTop;
   if (el.style.display === "block" && el.dataset.for === key) { rxPopClose(); return; }
-  const g = RX.vocab.map((x, i) => ({ x, i })).filter(o => o.x.g === it.g);
-    el.innerHTML = g.map(o => `<div class="rxr${o.x === it ? " cur" : ""}"><span class="a zh" lang="zh-CN">${esc(o.x.zh)}</span><span class="b">${esc(o.x.py)}</span><span class="c">${esc(o.x.vi)}</span>${speakBtn(o.x.zh)}</div>`).join("");
+  el.innerHTML = `<div class="rxr"><span class="a zh" lang="zh-CN">${esc(it.zh)}</span><span class="b">${esc(it.py)}</span>${speakBtn(it.zh, "rxsp")}</div>`;
   el.dataset.for = key; el.style.display = "block";
   const r = w.getBoundingClientRect(), pw = el.offsetWidth, ph = el.offsetHeight;
   const left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), Math.max(8, innerWidth - pw - 8));
@@ -3965,24 +3965,184 @@ window.addEventListener("scroll", rxPopClose, { passive: true });
 .rxbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px}
 .rxcnt{margin-left:auto;font-weight:700;color:var(--gd);font-size:14px}
 .rxbody{padding:4px}
-.rxl{padding:12px 10px;border-bottom:1px dashed var(--line)}
+.rxl{padding:14px 12px;border-bottom:1px dashed var(--line)}
 .rxl:last-child{border-bottom:0}
 .rxv{font-size:17px;line-height:1.7;color:var(--ink)}
 .rxw{font-weight:800;color:var(--gd);background:var(--g1);border-bottom:2px solid var(--g4);border-radius:6px;padding:0 4px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.rxs{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
-.rxs .btn{flex:none}
+.rxs{display:flex;gap:12px;align-items:center;margin-top:10px;padding:10px 12px;background:var(--g1);border-radius:14px}
+.rxplay{flex:none;width:36px;height:36px;min-height:36px;padding:0;border:0;border-radius:50%;background:#fff;color:var(--gd);display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.14);-webkit-tap-highlight-color:transparent}
+.rxplay .ico{width:15px;height:15px;margin-left:2px}
+.rxplay:active{transform:scale(.94)}
 .rxt{flex:1;min-width:0}
-.rxy{font-size:14px;color:var(--py);margin-top:2px;line-height:1.5}
+.rxz{font-size:21px;line-height:1.55;letter-spacing:.06em;color:var(--ink)}
+.rxy{font-size:14px;line-height:1.5;letter-spacing:.01em;color:var(--py);margin-top:3px;font-weight:500;word-spacing:.08em}
+.rxz+.rxy{padding-top:3px;border-top:1px dotted rgba(0,0,0,.1)}
 #rxBody:not(.hz):not(.hp) .rxs,#rxBody:not(.hz) .rxz,#rxBody:not(.hp) .rxy{display:none}
 #rxpop{position:fixed;z-index:880;display:none;min-width:150px;max-width:calc(100vw - 16px);background:#fff;border:1px solid var(--g3,#9fd94f);border-radius:12px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 #rxpop .rxr{display:flex;align-items:center;gap:10px;padding:4px 6px;border-radius:9px}
 #rxpop .rxr.cur{background:var(--g1)}
-#rxpop .a{font-size:22px}
-#rxpop .b{font-size:14px;font-weight:700;color:var(--py)}
+#rxpop .a{font-size:26px;line-height:1.3;letter-spacing:.06em}
+#rxpop .b{font-size:15px;font-weight:600;color:var(--py)}
 #rxpop .c{font-size:12px;color:var(--muted);flex:1}
 #rxpop .rxr .btn{margin-left:auto;flex:none}
 #rxpop::after{content:"";position:absolute;left:var(--ax,50%);bottom:-6px;width:10px;height:10px;background:#fff;border-right:1px solid var(--g3,#9fd94f);border-bottom:1px solid var(--g3,#9fd94f);transform:translateX(-50%) rotate(45deg)}
 #rxpop.dn::after{bottom:auto;top:-6px;transform:translateX(-50%) rotate(225deg)}
+`;
+  document.head.appendChild(s);
+})();
+
+/* ============ ĐOẠN 1: nhập bài khóa bằng một gói + prompt ghim kèm ============ */
+function bkParsePkg(text) {
+  const o = { title: "", zh: [], py: [], vi: [], kind: "para", errors: [] }; let sec = null;
+  rxNorm(text).split(/\r?\n/).forEach(raw => {
+    const l = raw.trim(); if (!l) return;
+    const tm = l.match(/^(?:tiêu đề|tieu de|chủ đề|chu de)\s*[:：]\s*(.*)$/i); if (tm) { if (!o.title) o.title = tm[1].trim(); return; }
+    const t = rxTag(l); if (t) { sec = t === "skip" || t === "ls" ? null : t; return; }
+    if (sec) o[sec].push(l);
+  });
+  if (!o.zh.length) o.errors.push("thiếu phần [HÁN].");
+  else {
+    if (o.py.length && o.py.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, pinyin " + o.py.length + " dòng.");
+    if (o.vi.length && o.vi.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, Việt " + o.vi.length + " dòng.");
+  }
+  const names = new Set(); o.zh.forEach(l => { const m = l.match(BK_SPK); if (m && !/[说道问答讲]$/.test(m[1])) names.add(m[1].trim()); });
+  o.kind = names.size >= 2 ? "dlg" : "para";
+  return o;
+}
+function bkToPkg(t) {
+  let U = []; try { U = bkUnits(t); } catch (e) { }
+  if (!U.length) return "";
+  const pre = u => u.who ? u.who + "：" : "";
+  return "[HÁN]\n" + U.map(u => pre(u) + u.h).join("\n") + "\n[PINYIN]\n" + U.map(u => pre(u) + (u.p || "")).join("\n") + "\n[VIỆT]\n" + U.map(u => pre(u) + (u.v || "")).join("\n");
+}
+function bkStatText(pkg) {
+  if (!String(pkg || "").trim()) return "";
+  const P = bkParsePkg(pkg);
+  if (P.errors.length) return "⚠ " + P.errors.slice(0, 3).join(" · ");
+  return "✓ " + P.zh.length + " câu" + (P.kind === "dlg" ? " · hội thoại" : " · đoạn văn");
+}
+const PROMPTS = {
+  p1: `Bạn là chuyên gia biên soạn giáo trình tiếng Trung cho người Việt.
+
+Hãy viết cho tôi một bài khóa tiếng Trung khoảng 300 chữ Hán.
+- Chủ đề: [ĐIỀN CHỦ ĐỀ]
+- Nội dung xoay quanh: [ĐIỀN NỘI DUNG]
+
+Yêu cầu:
+- Từ vựng và ngữ pháp ở trình độ HSK2–HSK3.
+- Văn phong tự nhiên, đời thường; logic về ngữ nghĩa và bối cảnh.
+- Nếu có nhân vật xuất hiện mà tôi không chỉ định, hãy chọn tên ngẫu nhiên trong: 小明, 小花, 小红, 阿军.
+- Có thể là hội thoại hoặc đoạn văn kể. Nếu là hội thoại, mỗi lượt thoại một dòng, bắt đầu bằng "Tên：" (dấu hai chấm toàn chiều rộng) ở cả ba phần Hán, pinyin, Việt. Nếu là đoạn văn kể, không ghi tên.
+- Mỗi câu (hoặc lượt thoại) một dòng, kết thúc bằng dấu câu. Số dòng của [HÁN], [PINYIN], [VIỆT] bằng nhau, dòng thứ n tương ứng nhau.
+- Pinyin có dấu thanh đầy đủ, viết liền theo từ, tách các từ bằng khoảng trắng. Bản dịch tiếng Việt tự nhiên, bám sát từng câu.
+- Kiểm tra chính xác chữ Hán, pinyin, nghĩa trước khi trả lời.
+
+ĐỊNH DẠNG ĐẦU RA: một khối văn bản thuần (đặt trong khung mã để dễ sao chép), KHÔNG markdown, KHÔNG in đậm, KHÔNG đánh số câu, KHÔNG ghi chú. Giữ nguyên các thẻ:
+
+TIÊU ĐỀ: <tên bài>
+[HÁN]
+<mỗi câu một dòng>
+[PINYIN]
+<mỗi câu một dòng>
+[VIỆT]
+<mỗi câu một dòng>
+
+Ngoài khối này không viết gì thêm.`,
+  p2: `Bạn là chuyên gia giảng dạy tiếng Trung cho người Việt, chuyên xây dựng giáo trình luyện phản xạ HSK2–HSK3.
+
+Tôi sẽ cung cấp một bài khóa tiếng Trung (chủ đề chính). Hãy xây dựng MỘT GÓI gồm 3 đoạn hội thoại luyện phản xạ Việt → Trung dựa trên bài khóa đó. Kết quả sẽ được dán trực tiếp vào ứng dụng, nên PHẢI đúng bố cục ở mục "ĐỊNH DẠNG ĐẦU RA".
+
+## 1. Xây dựng 3 đoạn hội thoại
+- Mỗi đoạn là hội thoại giữa hai người bạn A và B, khoảng 150 chữ Hán, HSK2–HSK3.
+- Cả 3 đoạn bám chủ đề chính và giữ mẫu câu, cấu trúc ngữ pháp trọng tâm của bài khóa. Mỗi đoạn thay đổi bối cảnh, tình huống và từ vựng để người học phản xạ theo khuôn mẫu của bài khóa chứ không học thuộc.
+  Ví dụ minh họa cách thay đổi (chỉ để hiểu ý, không dùng nội dung này):
+  Đoạn 1: 今天是星期日，我们一起去超市买蔬菜。
+  Đoạn 2: 今天是星期六，我们一起去商店买水果。
+- Hội thoại tự nhiên, mạch lạc, logic. Mỗi lượt thoại một dòng, bắt đầu bằng "A：" hoặc "B：" (dấu hai chấm toàn chiều rộng); mỗi lượt thoại là một câu hoặc một cụm câu ngắn kết thúc bằng dấu câu.
+- Bản dịch tiếng Việt tự nhiên, bám sát từng lượt thoại. Pinyin có dấu thanh đầy đủ, viết liền theo từ (chāoshì, shuǐguǒ), tách các từ bằng khoảng trắng, giữ cả "A：" / "B：" ở đầu dòng.
+
+## 2. Từ vựng cốt lõi (ở cuối gói, theo nhóm cùng chủ đề)
+- Từ vựng cốt lõi là những từ/cụm từ mang nội dung chủ đề mà mỗi đoạn thay đổi (địa điểm, món ăn, đồ vật, hoạt động, người, tính từ miêu tả…). Ví dụ: siêu thị, cửa hàng, rau, trái cây.
+- KHÔNG đưa vào danh sách những từ chỉ thay đổi cho khác đi nhưng không phải từ vựng trọng tâm (ví dụ thứ Bảy, Chủ nhật, số đếm, giờ giấc, đại từ, từ chức năng như 的, 了, 吧).
+- Gom các từ cốt lõi theo nhóm cùng chủ đề (ví dụ Nơi mua sắm, Thực phẩm), mỗi nhóm 3–6 từ. Mỗi nhóm nên có từ xuất hiện trong ít nhất một đoạn hội thoại; các từ còn lại có thể là từ cùng nhóm để mở rộng vốn từ.
+- Tổng cộng khoảng 10–20 từ cốt lõi cho cả gói.
+- Quy tắc để ứng dụng tự in đậm đúng từ: mỗi từ phải viết GIỐNG HỆT trong hội thoại: chữ Hán giống đoạn tiếng Trung, tiếng Việt giống bản dịch (đúng dạng chữ, không thêm bớt), pinyin giống phần pinyin. Không dùng từ quá ngắn hoặc quá chung (tôi, có, là, rất, 我, 有, 是, 很). Không để từ này nằm trọn trong từ khác trong danh sách (ví dụ "trà" và "trà sữa").
+
+## 3. Kiểm tra trước khi trả lời
+- Chữ Hán, pinyin, nghĩa chính xác.
+- Số dòng của [HÁN], [PINYIN], [VIỆT] trong cùng một đoạn bằng nhau, dòng thứ n tương ứng nhau.
+- Mỗi từ vựng cốt lõi có mặt trong ít nhất một đoạn đúng cách viết ở cả ba phần, và không lẫn từ thay đổi không cốt lõi.
+- Mỗi đoạn khoảng 150 chữ Hán (130–170); ba đoạn khác nhau về bối cảnh và từ vựng.
+
+## ĐỊNH DẠNG ĐẦU RA
+Trả về MỘT khối văn bản thuần duy nhất (đặt trong khung mã để dễ sao chép). Bên trong KHÔNG dùng markdown, KHÔNG in đậm, KHÔNG đánh số câu, KHÔNG ghi chú. Giữ nguyên các thẻ:
+
+CHỦ ĐỀ: <tên chủ đề>
+
+=== ĐOẠN 1 ===
+[HÁN]
+A：……
+B：……
+[PINYIN]
+A：……
+B：……
+[VIỆT]
+A: ……
+B: ……
+
+=== ĐOẠN 2 ===
+(cùng cấu trúc)
+
+=== ĐOẠN 3 ===
+(cùng cấu trúc)
+
+=== TỪ VỰNG ===
+Nhóm: <tên nhóm>
+<Tiếng Việt – 汉字 – pinyin>
+<Tiếng Việt – 汉字 – pinyin>
+
+Nhóm: <tên nhóm>
+<Tiếng Việt – 汉字 – pinyin>
+
+Ngoài khối này không viết gì thêm.
+
+Bài khóa chủ đề chính:
+[[BAIKHOA]]`
+};
+function promptText(k) {
+  let t = PROMPTS[k] || "";
+  if (k === "p2") { const z = TE.pkg1 ? bkParsePkg(TE.pkg1).zh.join("\n") : ""; t = t.replace("[[BAIKHOA]]", z || "[DÁN BÀI KHÓA TIẾNG TRUNG VÀO ĐÂY]"); }
+  return t;
+}
+function promptBox(k) {
+  return `<details class="pbx"><summary>📋 Prompt cho ChatGPT</summary><div class="pbody"><button type="button" class="btn sm primary" data-act="tx-pcopy" data-k="${k}">Sao chép prompt</button><pre>${esc(promptText(k))}</pre></div></details>`;
+}
+function pgTextEdit() {
+  if (!TE.blocks.length) { location.hash = "#/texts"; return; }
+  if (typeof TE.pkg1 !== "string") TE.pkg1 = "";
+  const lab = t => `<label class="tiny muted" style="display:block;margin-top:8px">${t}</label>`;
+  setPage(`<div class="bk"><a href="#/texts" class="small">← Hủy, quay lại</a><h2>${TE.id ? "Sửa bài khóa" : "Thêm bài khóa"}</h2>${lab("Tiêu đề")}<input type="text" id="txTitle" value="${esc(TE.title)}" placeholder="Ví dụ: Bài 20 – Tôi đi thư viện">
+  <div class="card" data-p1="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 1 · Bài khóa</b><span>${!TE.rx ? `<button class="btn icon sm" data-act="tx-rxadd" title="Thêm đoạn 2 (bài khóa phản xạ)" aria-label="Thêm đoạn 2 (bài khóa phản xạ)">${ico("plus")}</button>` : ""}</span></div>${promptBox("p1")}<textarea class="tin" data-f="pkg1" rows="16" lang="zh-CN" spellcheck="false">${esc(TE.pkg1)}</textarea><div class="tiny" id="p1Stat" style="margin-top:6px">${esc(bkStatText(TE.pkg1))}</div></div>
+  ${rxCardHtml()}
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" style="flex:1" data-act="tx-save">💾 Lưu bài khóa</button><button class="btn" data-act="bk-cancel">Hủy</button></div></div>`);
+}
+document.addEventListener("input", e => {
+  const el = e.target; if (!el || !el.matches || !el.matches("textarea.tin") || !el.closest("[data-p1]")) return;
+  TE.pkg1 = el.value;
+  const st = document.getElementById("p1Stat"); if (st) { st.textContent = bkStatText(el.value); st.style.color = /^⚠/.test(st.textContent) ? "#b84a4a" : "var(--gd)"; }
+});
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest('[data-act="tx-pcopy"]'); if (!el) return;
+  copyText(promptText(el.dataset.k), "Đã sao chép prompt. Hãy dán vào ChatGPT.");
+});
+(function () {
+  const s = document.createElement("style");
+  s.textContent = `
+.txacts.one{grid-template-columns:1fr}
+.pbx{margin:8px 0}
+.pbx summary{cursor:pointer;color:var(--gd);font-weight:600;font-size:14px;padding:4px 0}
+.pbx .pbody{margin-top:6px}
+.pbx pre{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.5;background:var(--g1);border-radius:10px;padding:10px;max-height:240px;overflow:auto;margin:8px 0 0;font-family:inherit}
 `;
   document.head.appendChild(s);
 })();
