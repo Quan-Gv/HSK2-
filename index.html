@@ -2474,16 +2474,17 @@ function act(a, el) {
     case "tx-edit": txOpenEdit(textById(el.dataset.id)); break;
     case "tx-cancel": TE.blocks = []; location.hash = "#/cards"; break;
     case "tx-badd": TE.blocks.push({ h: "", p: "", v: "" }); pgTextEdit(); break;
-    case "tx-kind": { TE.kind = el.dataset.k === "dlg" ? "dlg" : "para"; document.querySelectorAll('#txKind [data-act="tx-kind"]').forEach(b => { const on = b.dataset.k === TE.kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }); const kh = $("#txKindHint"); if (kh) kh.innerHTML = txKindHint(TE.kind); break; }
+    case "tx-kind": { TE.kind = el.dataset.k === "dlg" ? "dlg" : "para"; txKindSync(); break; }
     case "tx-rxadd": if (!TE.rx) { TE.rx = { pkg: "" }; pgTextEdit(); } break;
     case "tx-rxdel": { const d = () => { TE.rx = null; pgTextEdit(); }; if (TE.rx && TE.rx.pkg) modal("Xóa đoạn 2?", "Toàn bộ gói bài khóa phản xạ sẽ bị xóa.", "Xóa", "primary", d); else d(); break; }
     case "tx-bdel": { const i = Number(el.dataset.i), b = TE.blocks[i]; const del = () => { TE.blocks.splice(i, 1); pgTextEdit(); }; if (b && (b.h || b.p || b.v)) modal("Xóa khối " + (i + 1) + "?", "Nội dung chữ Hán, pinyin và nghĩa của khối này sẽ bị xóa.", "Xóa", "primary", del); else del(); break; }
     case "tx-del": { const t = textById(el.dataset.id); if (t) modal("Xóa bài khóa?", "Xóa “" + esc(t.title) + "” cùng toàn bộ " + t.blocks.length + " khối nội dung? Không thể hoàn tác.", "Xóa", "primary", () => { S.texts = S.texts.filter(x => x.id !== t.id); save(); pgCards(); }); break; }
     case "tx-save": {
-      const P1 = bkParsePkg(TE.pkg1), title = TE.title.trim() || P1.title;
+      const P1 = bkParsePkg(TE.pkg1, TE.kind), title = TE.title.trim() || P1.title;
       if (!title) { toast("Cần nhập tiêu đề bài khóa."); break; }
       if (P1.errors.length) { toast("Bài khóa: " + P1.errors[0]); break; }
-      const bl = [{ h: P1.zh.join("\n"), p: P1.py.join("\n"), v: P1.vi.join("\n") }];
+      let bl = [{ h: P1.zh.join("\n"), p: P1.py.join("\n"), v: P1.vi.join("\n") }];
+      if (P1.kind === "dlg") bl = bkPrefixDlg(bl); /* hội thoại chưa ghi tên: ghi sẵn A/B xen kẽ vào bài khóa */
       let rx = null;
       if (TE.rx && TE.rx.pkg.trim()) {
         const P = rxParsePkg(TE.rx.pkg);
@@ -3993,21 +3994,50 @@ window.addEventListener("scroll", rxPopClose, { passive: true });
 })();
 
 /* ============ ĐOẠN 1: nhập bài khóa bằng một gói + prompt ghim kèm ============ */
-function bkParsePkg(text) {
-  const o = { title: "", zh: [], py: [], vi: [], kind: "para", errors: [] }; let sec = null;
+/* Chia câu (đoạn văn) và phân vai (hội thoại) cho Đoạn 1.
+   kind = "para": tách câu theo 。！？ rồi ghép Hán – pinyin – Việt theo thứ tự câu (dán nguyên đoạn hay mỗi câu một dòng đều được).
+   kind = "dlg": mỗi dòng là một lượt thoại; nhận tên "Tên：" (hoặc gạch đầu dòng, hoặc tự xen kẽ A/B) để phân vai.
+   Không truyền kind: tự nhận diện như bản cũ (dùng cho prompt p2). */
+function bkSplitSen(lines, re, dec) { const o = []; lines.forEach(l => { let t = String(l); if (dec) t = t.replace(/(\d)\.(?=\d)/g, "$1\u0001"); (t.match(re) || [t]).forEach(x => { x = x.trim().replace(/\u0001/g, "."); if (x) o.push(x); }); }); return o; }
+function bkNameOf(l) { const m = String(l).match(BK_SPK); return m && !/[说道问答讲]$/.test(m[1]) ? m[1].trim() : ""; }
+function bkParsePkg(text, kind) {
+  const o = { title: "", zh: [], py: [], vi: [], kind: kind === "dlg" ? "dlg" : "para", errors: [], notes: [], turns: 0, roleTxt: "" }; let sec = null;
   rxNorm(text).split(/\r?\n/).forEach(raw => {
     const l = raw.trim(); if (!l) return;
     const tm = l.match(/^(?:tiêu đề|tieu de|chủ đề|chu de)\s*[:：]\s*(.*)$/i); if (tm) { if (!o.title) o.title = tm[1].trim(); return; }
     const t = rxTag(l); if (t) { sec = t === "skip" || t === "ls" ? null : t; return; }
     if (sec) o[sec].push(l);
   });
-  if (!o.zh.length) o.errors.push("thiếu phần [HÁN].");
-  else {
-    if (o.py.length && o.py.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, pinyin " + o.py.length + " dòng.");
-    if (o.vi.length && o.vi.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, Việt " + o.vi.length + " dòng.");
+  if (!o.zh.length) { o.errors.push("thiếu phần [HÁN]."); return o; }
+  const DASH = /^[\-–—－―]\s*/, names = [], cnt = Object.create(null);
+  o.zh.forEach(l => { const n = bkNameOf(l); if (n) { if (!(n in cnt)) { cnt[n] = 0; names.push(n); } cnt[n]++; } });
+  const dash = o.zh.filter(l => DASH.test(l)).length;
+  if (kind !== "dlg" && kind !== "para") o.kind = names.length >= 2 ? "dlg" : "para";
+  if (o.kind === "para") {
+    const Z = bkSplitSen(o.zh, BK_H), P = o.py.length ? bkSplitSen(o.py, BK_PV, true) : [], V = o.vi.length ? bkSplitSen(o.vi, BK_PV, true) : [];
+    if ((o.py.length && P.length !== Z.length) || (o.vi.length && V.length !== Z.length)) o.errors.push("số câu không khớp: Hán " + Z.length + (o.py.length ? " · pinyin " + P.length : "") + (o.vi.length ? " · Việt " + V.length : "") + " câu. Mỗi câu phải kết thúc bằng 。！？ (pinyin, Việt: . ! ?) ở cả ba phần.");
+    else { o.zh = Z; o.py = P; o.vi = V; }
+    o.turns = o.zh.length;
+    if (!o.errors.length && names.length >= 2) o.notes.push("ℹ có dòng dạng “Tên：…”; nếu là hội thoại, hãy chọn 💬 Hội thoại để phân vai");
+    return o;
   }
-  const names = new Set(); o.zh.forEach(l => { const m = l.match(BK_SPK); if (m && !/[说道问答讲]$/.test(m[1])) names.add(m[1].trim()); });
-  o.kind = names.size >= 2 ? "dlg" : "para";
+  if (o.zh.length < 2) o.errors.push("hội thoại cần ít nhất 2 lượt thoại, mỗi lượt một dòng.");
+  if (o.py.length && o.py.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, pinyin " + o.py.length + " dòng (mỗi lượt thoại một dòng ở cả ba phần).");
+  if (o.vi.length && o.vi.length !== o.zh.length) o.errors.push("Hán " + o.zh.length + " dòng, Việt " + o.vi.length + " dòng (mỗi lượt thoại một dòng ở cả ba phần).");
+  if (names.length === 1 && dash < 2) o.errors.push("chỉ thấy 1 tên nhân vật (" + names[0] + "): hãy ghi “Tên：” ở đầu mọi lượt thoại, hoặc bỏ hết tên để app tự xen kẽ A/B.");
+  if (o.errors.length) return o;
+  if (names.length >= 2) {
+    let lead = 0; for (const l of o.zh) { if (bkNameOf(l)) break; lead++; }
+    const named = o.zh.filter(l => bkNameOf(l)).length, loose = o.zh.length - named - lead;
+    o.turns = named + lead;
+    o.roleTxt = names.slice(0, 3).map(n => n + " " + cnt[n]).join(" · ") + (names.length > 3 ? " …" : "");
+    if (names.length > 2) o.notes.push("ℹ " + names.length + " vai: 2 vai nhiều lượt nhất là vai luyện nói, vai còn lại là nhân vật nền");
+    if (lead) o.notes.push("⚠ " + lead + " dòng đầu chưa ghi tên, app tính cho " + names[0]);
+    if (loose > 0) o.notes.push("⚠ " + loose + " dòng chưa ghi tên sẽ gộp vào lượt thoại ngay trước");
+    let miss = 0; o.zh.forEach((l, i) => { if (!bkNameOf(l)) return; if (o.py.length && !BK_PRE.test(o.py[i])) miss++; if (o.vi.length && !BK_PRE.test(o.vi[i])) miss++; });
+    if (miss) o.notes.push("⚠ " + miss + " dòng pinyin/Việt thiếu “Tên：” đầu dòng");
+  } else if (dash >= 2) { o.turns = dash; o.roleTxt = "A/B xen kẽ theo gạch đầu dòng"; }
+  else { o.turns = o.zh.length; o.roleTxt = "A/B xen kẽ"; o.notes.push("ℹ chưa ghi tên: app tự gán vai A/B xen kẽ theo từng dòng"); }
   return o;
 }
 function bkToPkg(t) {
@@ -4016,27 +4046,32 @@ function bkToPkg(t) {
   const pre = u => u.who ? u.who + "：" : "";
   return "[HÁN]\n" + U.map(u => pre(u) + u.h).join("\n") + "\n[PINYIN]\n" + U.map(u => pre(u) + (u.p || "")).join("\n") + "\n[VIỆT]\n" + U.map(u => pre(u) + (u.v || "")).join("\n");
 }
-function bkStatText(pkg) {
+function bkStatText(pkg, kind) {
   if (!String(pkg || "").trim()) return "";
-  const P = bkParsePkg(pkg);
+  const P = bkParsePkg(pkg, kind);
   if (P.errors.length) return "⚠ " + P.errors.slice(0, 3).join(" · ");
-  return "✓ " + P.zh.length + " câu" + (P.kind === "dlg" ? " · hội thoại" : " · đoạn văn");
+  const head = P.kind === "dlg" ? "✓ " + P.turns + " lượt thoại" + (P.roleTxt ? " · " + P.roleTxt : "") : "✓ " + P.zh.length + " câu · đoạn văn";
+  return head + (P.notes.length ? " · " + P.notes.join(" · ") : "");
 }
 const PROMPTS = {
   p1: `Bạn là chuyên gia biên soạn giáo trình tiếng Trung cho người Việt.
 
-Hãy viết cho tôi một bài khóa tiếng Trung khoảng 300 chữ Hán.
+Hãy viết cho tôi MỘT ĐOẠN VĂN tiếng Trung (văn kể hoặc miêu tả, KHÔNG phải hội thoại) khoảng 300 chữ Hán.
 - Chủ đề: [ĐIỀN CHỦ ĐỀ]
 - Nội dung xoay quanh: [ĐIỀN NỘI DUNG]
 
-Yêu cầu:
+Yêu cầu về nội dung:
 - Từ vựng và ngữ pháp ở trình độ HSK2–HSK3.
-- Văn phong tự nhiên, đời thường; logic về ngữ nghĩa và bối cảnh.
-- Nếu có nhân vật xuất hiện mà tôi không chỉ định, hãy chọn tên ngẫu nhiên trong: 小明, 小花, 小红, 阿军.
-- Có thể là hội thoại hoặc đoạn văn kể. Nếu là hội thoại, mỗi lượt thoại một dòng, bắt đầu bằng "Tên：" (dấu hai chấm toàn chiều rộng) ở cả ba phần Hán, pinyin, Việt. Nếu là đoạn văn kể, không ghi tên.
-- Mỗi câu (hoặc lượt thoại) một dòng, kết thúc bằng dấu câu. Số dòng của [HÁN], [PINYIN], [VIỆT] bằng nhau, dòng thứ n tương ứng nhau.
-- Pinyin có dấu thanh đầy đủ, viết liền theo từ, tách các từ bằng khoảng trắng. Bản dịch tiếng Việt tự nhiên, bám sát từng câu.
-- Kiểm tra chính xác chữ Hán, pinyin, nghĩa trước khi trả lời.
+- Văn phong tự nhiên, đời thường; các câu nối tiếp mạch lạc (thời gian, địa điểm, nguyên nhân – kết quả), có mở đầu và kết thúc rõ ràng.
+- Kể ở ngôi thứ nhất (我) hoặc ngôi thứ ba. Nếu có nhân vật mà tôi không chỉ định, hãy chọn tên ngẫu nhiên trong: 小明, 小花, 小红, 阿军.
+- KHÔNG viết thành hội thoại: không dùng "Tên：" ở đầu dòng, không dùng lời thoại trong ngoặc kép. Cần nhắc lời nói thì dùng lời kể gián tiếp (ví dụ: 妈妈让我早点儿回家).
+
+Yêu cầu về CHIA CÂU (để ứng dụng tách từng câu cho đúng):
+- Mỗi câu hoàn chỉnh viết trên MỘT dòng riêng, kết thúc bằng 。 ！ hoặc ？ ; mỗi câu khoảng 8–25 chữ Hán.
+- Không gộp hai câu vào một dòng, không ngắt một câu thành hai dòng, không xuống dòng để tách đoạn, không để dòng trống.
+- Ba phần [HÁN], [PINYIN], [VIỆT] có số dòng bằng nhau; dòng thứ n của ba phần tương ứng nhau.
+- Pinyin có dấu thanh đầy đủ, viết liền theo từ, tách các từ bằng khoảng trắng, kết câu bằng dấu câu tương ứng (. ! ?). Bản dịch tiếng Việt tự nhiên, bám sát từng câu.
+- Kiểm tra chính xác chữ Hán, pinyin, nghĩa và số dòng trước khi trả lời.
 
 ĐỊNH DẠNG ĐẦU RA: một khối văn bản thuần (đặt trong khung mã để dễ sao chép), KHÔNG markdown, KHÔNG in đậm, KHÔNG đánh số câu, KHÔNG ghi chú. Giữ nguyên các thẻ:
 
@@ -4047,6 +4082,40 @@ TIÊU ĐỀ: <tên bài>
 <mỗi câu một dòng>
 [VIỆT]
 <mỗi câu một dòng>
+
+Ngoài khối này không viết gì thêm.`,
+  p1d: `Bạn là chuyên gia biên soạn giáo trình tiếng Trung cho người Việt.
+
+Hãy viết cho tôi MỘT BÀI HỘI THOẠI tiếng Trung giữa hai người, khoảng 300 chữ Hán (khoảng 12–20 lượt thoại).
+- Chủ đề: [ĐIỀN CHỦ ĐỀ]
+- Nội dung xoay quanh: [ĐIỀN NỘI DUNG]
+- Hai nhân vật: [ĐIỀN TÊN HAI NHÂN VẬT]. Nếu tôi để trống, hãy chọn ngẫu nhiên hai tên khác nhau trong: 小明, 小花, 小红, 阿军.
+
+Yêu cầu về nội dung:
+- Từ vựng và ngữ pháp ở trình độ HSK2–HSK3.
+- Hội thoại tự nhiên, đời thường, logic: có mở đầu (chào hỏi hoặc nêu chuyện), phát triển và kết thúc tự nhiên (hẹn, cảm ơn, tạm biệt...); lượt sau đáp đúng ý lượt trước.
+- Chỉ HAI nhân vật, thay phiên nhau nói, số lượt của hai người gần bằng nhau. Không thêm nhân vật thứ ba, không viết lời dẫn truyện (như 他说), không chú thích hành động trong ngoặc.
+
+Yêu cầu về PHÂN VAI (để ứng dụng chia vai cho đúng):
+- Mỗi lượt thoại viết trên MỘT dòng, bắt đầu bằng "Tên：" (dấu hai chấm toàn chiều rộng) ở cả ba phần [HÁN], [PINYIN], [VIỆT]. Ví dụ:
+  [HÁN] 小明：今天你有时间吗？
+  [PINYIN] Xiǎomíng：Jīntiān nǐ yǒu shíjiān ma?
+  [VIỆT] Tiểu Minh：Hôm nay bạn có thời gian không?
+- Tên mỗi nhân vật nhất quán ở mọi dòng (không đổi cách gọi giữa chừng). Không dùng "A/B" trừ khi tôi yêu cầu.
+- Mỗi lượt thoại là một câu hoặc hai câu ngắn (tối đa khoảng 35 chữ Hán), kết thúc bằng dấu câu; không có dòng trống.
+- Ba phần có số dòng bằng nhau; dòng thứ n của ba phần là cùng một lượt thoại của cùng một nhân vật.
+- Pinyin có dấu thanh đầy đủ, viết liền theo từ, tách các từ bằng khoảng trắng. Bản dịch tiếng Việt tự nhiên, bám sát từng lượt thoại.
+- Kiểm tra chính xác chữ Hán, pinyin, nghĩa, tên nhân vật và số dòng trước khi trả lời.
+
+ĐỊNH DẠNG ĐẦU RA: một khối văn bản thuần (đặt trong khung mã để dễ sao chép), KHÔNG markdown, KHÔNG in đậm, KHÔNG đánh số câu, KHÔNG ghi chú. Giữ nguyên các thẻ:
+
+TIÊU ĐỀ: <tên bài>
+[HÁN]
+<Tên：lượt thoại, mỗi lượt một dòng>
+[PINYIN]
+<Tên：lượt thoại, mỗi lượt một dòng>
+[VIỆT]
+<Tên：lượt thoại, mỗi lượt một dòng>
 
 Ngoài khối này không viết gì thêm.`,
   p2: `Bạn là chuyên gia giảng dạy tiếng Trung cho người Việt, chuyên xây dựng giáo trình luyện phản xạ HSK2–HSK3.
@@ -4112,25 +4181,41 @@ Bài khóa chủ đề chính:
 };
 function promptText(k) {
   let t = PROMPTS[k] || "";
-  if (k === "p2") { const z = TE.pkg1 ? bkParsePkg(TE.pkg1).zh.join("\n") : ""; t = t.replace("[[BAIKHOA]]", z || "[DÁN BÀI KHÓA TIẾNG TRUNG VÀO ĐÂY]"); }
+  if (k === "p2") { const z = TE.pkg1 ? bkParsePkg(TE.pkg1, TE.kind).zh.join("\n") : ""; t = t.replace("[[BAIKHOA]]", z || "[DÁN BÀI KHÓA TIẾNG TRUNG VÀO ĐÂY]"); }
   return t;
 }
 function promptBox(k) {
   return `<details class="pbx"><summary>📋 Prompt cho ChatGPT</summary><div class="pbody"><button type="button" class="btn sm primary" data-act="tx-pcopy" data-k="${k}">Sao chép prompt</button><pre>${esc(promptText(k))}</pre></div></details>`;
 }
+/* Hai loại bài khóa: mỗi loại có gợi ý định dạng, prompt ChatGPT và mẫu dán riêng */
+const TXK = {
+  para: { prompt: "p1", hint: "📄 <b>Đoạn văn</b>: đọc liền như một bài kể, không chia vai. App tự chia từng câu theo dấu 。！？ rồi ghép Hán – pinyin – nghĩa theo thứ tự câu; số câu của ba phần phải bằng nhau (dán nguyên đoạn hay mỗi câu một dòng đều được).", ph: "TIÊU ĐỀ: Chủ nhật của tôi\n[HÁN]\n今天是星期日。\n我和朋友一起去超市买东西。\n[PINYIN]\nJīntiān shì xīngqīrì.\nWǒ hé péngyou yìqǐ qù chāoshì mǎi dōngxi.\n[VIỆT]\nHôm nay là Chủ nhật.\nTôi cùng bạn đi siêu thị mua đồ." },
+  dlg: { prompt: "p1d", hint: "💬 <b>Hội thoại</b>: mỗi lượt thoại một dòng, bắt đầu bằng <b>Tên：</b> (小明：你好！) ở cả ba phần. App nhận tên để phân vai, tô màu theo vai và cho chọn vai luyện nói (2 vai nhiều lượt nhất; vai thứ ba trở đi là nhân vật nền). Dùng gạch đầu dòng (- 你好！) hoặc không ghi tên thì app tự xen kẽ vai A và B.", ph: "TIÊU ĐỀ: Đi siêu thị\n[HÁN]\n小明：今天是星期日，你有时间吗？\n小花：有，我们一起去超市吧。\n[PINYIN]\nXiǎomíng：Jīntiān shì xīngqīrì, nǐ yǒu shíjiān ma?\nXiǎohuā：Yǒu, wǒmen yìqǐ qù chāoshì ba.\n[VIỆT]\nTiểu Minh：Hôm nay là Chủ nhật, bạn có thời gian không?\nTiểu Hoa：Có, chúng ta cùng đi siêu thị nhé." }
+};
+function txKindBoxHtml() { const K = TXK[TE.kind === "dlg" ? "dlg" : "para"]; return `<div class="tiny muted" style="line-height:1.55;margin:2px 0 4px">${K.hint}</div>${promptBox(K.prompt)}`; }
+function txStatSync() { const st = document.getElementById("p1Stat"); if (st) { st.textContent = bkStatText(TE.pkg1, TE.kind); st.style.color = /^⚠/.test(st.textContent) ? "#b84a4a" : "var(--gd)"; } }
+function txKindSync() {
+  document.querySelectorAll('#txKind [data-act="tx-kind"]').forEach(b => { const on = b.dataset.k === TE.kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  const box = document.getElementById("p1Box");
+  if (box) { const d0 = box.querySelector("details"), open = !!(d0 && d0.open); box.innerHTML = txKindBoxHtml(); if (open) { const d1 = box.querySelector("details"); if (d1) d1.open = true; } }
+  const ta = document.querySelector("[data-p1] textarea.tin"); if (ta) ta.placeholder = TXK[TE.kind === "dlg" ? "dlg" : "para"].ph;
+  txStatSync();
+}
 function pgTextEdit() {
   if (!TE.blocks.length) { location.hash = "#/texts"; return; }
   if (typeof TE.pkg1 !== "string") TE.pkg1 = "";
+  if (TE.kind !== "dlg") TE.kind = "para";
   const lab = t => `<label class="tiny muted" style="display:block;margin-top:8px">${t}</label>`;
+  const chip = (k, ic, nm) => `<button type="button" class="chip ${TE.kind === k ? "on" : ""}" data-act="tx-kind" data-k="${k}" aria-pressed="${TE.kind === k}">${ic} ${nm}</button>`;
+  const st0 = bkStatText(TE.pkg1, TE.kind);
   setPage(`<div class="bk"><a href="#/texts" class="small">← Hủy, quay lại</a><h2>${TE.id ? "Sửa bài khóa" : "Thêm bài khóa"}</h2>${lab("Tiêu đề")}<input type="text" id="txTitle" value="${esc(TE.title)}" placeholder="Ví dụ: Bài 20 – Tôi đi thư viện">
-  <div class="card" data-p1="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 1 · Bài khóa</b><span>${!TE.rx ? `<button class="btn icon sm" data-act="tx-rxadd" title="Thêm đoạn 2 (bài khóa phản xạ)" aria-label="Thêm đoạn 2 (bài khóa phản xạ)">${ico("plus")}</button>` : ""}</span></div>${promptBox("p1")}<textarea class="tin" data-f="pkg1" rows="16" lang="zh-CN" spellcheck="false">${esc(TE.pkg1)}</textarea><div class="tiny" id="p1Stat" style="margin-top:6px">${esc(bkStatText(TE.pkg1))}</div></div>
+  <div class="card" data-p1="1"><div style="display:flex;justify-content:space-between;align-items:center"><b>Đoạn 1 · Bài khóa</b><span>${!TE.rx ? `<button class="btn icon sm" data-act="tx-rxadd" title="Thêm đoạn 2 (bài khóa phản xạ)" aria-label="Thêm đoạn 2 (bài khóa phản xạ)">${ico("plus")}</button>` : ""}</span></div>${lab("Loại bài khóa")}<div class="bkbar" id="txKind" style="margin:4px 0">${chip("para", "📄", "Đoạn văn")}${chip("dlg", "💬", "Hội thoại")}</div><div id="p1Box">${txKindBoxHtml()}</div><textarea class="tin" data-f="pkg1" rows="16" lang="zh-CN" spellcheck="false" placeholder="${esc(TXK[TE.kind].ph)}">${esc(TE.pkg1)}</textarea><div class="tiny" id="p1Stat" style="margin-top:6px;color:${/^⚠/.test(st0) ? "#b84a4a" : "var(--gd)"}">${esc(st0)}</div></div>
   ${rxCardHtml()}
   <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" style="flex:1" data-act="tx-save">💾 Lưu bài khóa</button><button class="btn" data-act="bk-cancel">Hủy</button></div></div>`);
 }
 document.addEventListener("input", e => {
   const el = e.target; if (!el || !el.matches || !el.matches("textarea.tin") || !el.closest("[data-p1]")) return;
-  TE.pkg1 = el.value;
-  const st = document.getElementById("p1Stat"); if (st) { st.textContent = bkStatText(el.value); st.style.color = /^⚠/.test(st.textContent) ? "#b84a4a" : "var(--gd)"; }
+  TE.pkg1 = el.value; txStatSync();
 });
 document.addEventListener("click", e => {
   const el = e.target.closest && e.target.closest('[data-act="tx-pcopy"]'); if (!el) return;
