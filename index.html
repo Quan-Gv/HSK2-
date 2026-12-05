@@ -3911,18 +3911,21 @@ function rxPrep() {
 function rxBodyHtml() {
   const p = RX.paras[RX.i]; if (!p) return "";
   const n = Math.max(p.zh.length, p.py.length, p.vi.length);
+  /* Mỗi dòng dùng cùng khung .sen / .sb / .sh / .sp với trang bài khóa chính; câu tiếng Việt (đề) hiện trước, chữ Hán + pinyin ẩn đến khi bật */
   return Array.from({ length: n }, (_, i) => {
     const zh = p.zh[i] || "", py = p.py[i] || "", vi = p.vi[i] || "";
-    return `<div class="rxl">${vi ? `<div class="rxv">${rxViHtml(vi)}</div>` : ""}${(zh || py) ? `<div class="rxs">${zh ? `<button type="button" class="splay rxplay" data-act="speak" data-zh="${esc(rxSay(zh))}" aria-label="Nghe câu này">${ico("play")}</button>` : ""}<div class="rxt">${zh ? `<div class="rxz zh" lang="zh-CN">${esc(zh)}</div>` : ""}${py ? `<div class="rxy">${esc(py)}</div>` : ""}</div></div>` : ""}</div>`;
+    const btn = zh ? `<button type="button" class="splay" data-act="speak" data-zh="${esc(rxSay(zh))}" aria-label="Nghe câu này">${ico("play")}</button>` : `<span class="rxgap" aria-hidden="true"></span>`;
+    return `<div class="sen rxsen">${btn}<div class="sb">${vi ? `<div class="rxv">${rxViHtml(vi)}</div>` : ""}${zh ? `<div class="sh" lang="zh-CN">${esc(zh)}</div>` : ""}${py ? `<div class="sp">${esc(py)}</div>` : ""}</div></div>`;
   }).join("");
 }
 function pgRx(id) {
   const t = textById(id); if (!t || !t.rx || !t.rx.pkg) { location.hash = "#/texts"; return; }
   const P = rxParsePkg(t.rx.pkg); if (!P.paras.length) { location.hash = "#/text/" + id; return; }
   RX.id = id; RX.topic = P.topic; RX.paras = P.paras; RX.groups = P.groups; RX.vocab = P.vocab; RX.i = 0; rxPrep(); rxPopClose();
-  setPage(`<div class="bk rxp"><a href="#/text/${esc(id)}" class="small">← ${esc(t.title)}</a><h2>Luyện phản xạ</h2>${RX.topic ? `<div class="small muted" style="margin:-4px 0 6px">${esc(RX.topic)}</div>` : ""}
-  <div class="rxbar"><button class="btn primary" type="button" data-act="rx-new">🔄 Phiên mới</button><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><span class="rxcnt" id="rxCnt">Đoạn ${RX.paras[0].n}/${RX.paras.length}</span></div>
-  <div class="bkbody rxbody" id="rxBody">${rxBodyHtml()}</div></div>`);
+  setPage(`<div class="bk rxp"><a href="#/text/${esc(id)}" class="small">← ${esc(t.title)}</a>
+  <div class="rxhead"><h2>Luyện phản xạ</h2><span class="rxcnt" id="rxCnt">Đoạn ${RX.paras[0].n}/${RX.paras.length}</span></div>${RX.topic ? `<div class="small muted rxtopic">${esc(RX.topic)}</div>` : ""}
+  <div class="bkbody rxbody" id="rxBody">${rxBodyHtml()}</div>
+  <div class="tdock"><div class="tbar one"><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><button class="btn" type="button" id="rxNew" data-act="rx-new" aria-label="Phiên mới" title="Phiên mới">${ico("undo")}<span>Phiên mới</span></button></div></div></div>`);
 }
 function rxPopClose() { const p = document.getElementById("rxpop"); if (p) { p.style.display = "none"; p.dataset.for = ""; } }
 function rxPop(w) {
@@ -3962,22 +3965,20 @@ window.addEventListener("scroll", rxPopClose, { passive: true });
   s.textContent = `
 .txacts .btn{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
 .btn.icon[data-act="tx-rxdel"]{background:rgba(217,107,107,.13);color:#b84a4a;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 0 0 .5px rgba(217,107,107,.22),0 4px 14px rgba(217,107,107,.14)}
-.rxbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px}
-.rxcnt{margin-left:auto;font-weight:700;color:var(--gd);font-size:14px}
+.rxhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rxhead h2{min-width:0}
+.rxcnt{flex:none;font-weight:700;color:var(--gd);font-size:13px;background:var(--g1);border-radius:999px;padding:3px 11px}
+.rxtopic{margin:-2px 0 8px}
 .rxbody{padding:4px}
-.rxl{padding:14px 12px;border-bottom:1px dashed var(--line)}
-.rxl:last-child{border-bottom:0}
-.rxv{font-size:17px;line-height:1.7;color:var(--ink)}
+.rxgap{flex:none;width:32px;height:32px}
+.rxsen .rxv{font-size:18px;line-height:1.6;color:var(--ink)}
+.rxsen .sh{margin-top:6px}
+.rxsen .sp{margin-top:2px}
 .rxw{font-weight:800;color:var(--gd);background:var(--g1);border-bottom:2px solid var(--g4);border-radius:6px;padding:0 4px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.rxs{display:flex;gap:12px;align-items:center;margin-top:10px;padding:10px 12px;background:var(--g1);border-radius:14px}
-.rxplay{flex:none;width:36px;height:36px;min-height:36px;padding:0;border:0;border-radius:50%;background:#fff;color:var(--gd);display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.14);-webkit-tap-highlight-color:transparent}
-.rxplay .ico{width:15px;height:15px;margin-left:2px}
-.rxplay:active{transform:scale(.94)}
-.rxt{flex:1;min-width:0}
-.rxz{font-size:21px;line-height:1.55;letter-spacing:.06em;color:var(--ink)}
-.rxy{font-size:14px;line-height:1.5;letter-spacing:.01em;color:var(--py);margin-top:3px;font-weight:500;word-spacing:.08em}
-.rxz+.rxy{padding-top:3px;border-top:1px dotted rgba(0,0,0,.1)}
-#rxBody:not(.hz):not(.hp) .rxs,#rxBody:not(.hz) .rxz,#rxBody:not(.hp) .rxy{display:none}
+#rxBody:not(.hz) .rxsen .sh,#rxBody:not(.hp) .rxsen .sp{display:none}
+.tdock .tbar.one #rxNew{flex:none;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;min-height:44px;min-width:0;padding:0 18px 0 14px;border-radius:22px;background:linear-gradient(var(--a2),var(--gd));color:#fff;border:0;font-weight:700;font-size:14px;box-shadow:0 4px 12px rgba(var(--srgb),.38);-webkit-tap-highlight-color:transparent}
+.tdock .tbar.one #rxNew:active{transform:scale(.95);box-shadow:0 2px 6px rgba(var(--srgb),.3)}
+.tdock .tbar.one #rxNew .ico{width:20px;height:20px}
 #rxpop{position:fixed;z-index:880;display:none;min-width:150px;max-width:calc(100vw - 16px);background:#fff;border:1px solid var(--g3,#9fd94f);border-radius:12px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 #rxpop .rxr{display:flex;align-items:center;gap:10px;padding:4px 6px;border-radius:9px}
 #rxpop .rxr.cur{background:var(--g1)}
