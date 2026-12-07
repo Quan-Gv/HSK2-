@@ -4072,7 +4072,7 @@ function pgRx(id) {
   setPage(`<div class="bk rxp"><a href="#/text/${esc(id)}" class="small">← ${esc(t.title)}</a>
   <div class="rxhead"><h2>Luyện phản xạ</h2><span class="rxcnt" id="rxCnt">Đoạn ${RX.paras[0].n}/${RX.paras.length}</span></div>${RX.topic ? `<div class="small muted rxtopic">${esc(RX.topic)}</div>` : ""}
   <div class="bkbody rxbody" id="rxBody">${rxBodyHtml()}</div>
-  <div class="tdock"><div class="tbar one"><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><button class="btn" type="button" id="rxNew" data-act="rx-new" aria-label="Phiên mới" title="Phiên mới">${ico("undo")}<span>Phiên mới</span></button><button class="btn" type="button" id="rxOpt" data-act="rx-opt" aria-label="Tùy chọn" title="Tùy chọn">${ico("set")}<span>Tùy chọn</span></button></div></div></div>`);
+  <div class="tdock"><div class="tbar one"><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><button class="btn" type="button" id="rxNew" data-act="rx-new" aria-label="Phiên mới" title="Phiên mới">${ico("undo")}<span>Phiên mới</span></button><button class="chip ic" type="button" id="rxOpt" data-act="rx-opt" aria-label="Tùy chọn" title="Tùy chọn">${ico("set")}</button></div></div></div>`);
 }
 function rxPopClose() { const p = document.getElementById("rxpop"); if (p) { p.style.display = "none"; p.dataset.for = ""; } }
 function rxPop(w) {
@@ -4461,9 +4461,9 @@ html[data-zhfont="kai"]{--zhf:ZHK}
 .txa .txi{width:17px;height:17px;flex:none}
 .txa .txn{font-style:normal;font-size:12px;font-weight:700;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--g1);color:var(--gdd);display:inline-flex;align-items:center;justify-content:center}
 .txa[aria-disabled="true"]{opacity:.45;pointer-events:none}
-.tdock .tbar.one #rxOpt{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:44px;min-height:44px;min-width:0;padding:0 10px;border-radius:22px;font-size:13px;font-weight:700;white-space:nowrap;margin-left:2px}
-.tdock .tbar.one #rxOpt .ico{width:18px;height:18px}
-.tdock .tbar.one #rxNew{padding:0 14px 0 10px}
+.tdock .tbar.one #rxNew{padding:0 10px}
+@media (max-width:360px){.tdock .tbar.one{gap:3px}.tdock .tbar.one .chip{padding:0 7px}.tdock .tbar.one .chip.ic{padding:0}}
+@media (max-width:340px){.tdock .tbar.one .chip{font-size:12px}.tdock .tbar.one #rxNew{padding:0 8px;font-size:14px}}
 .rxo-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .rxo-h h3{flex:1;margin:0;min-width:0}
 .rxov{display:flex;flex-direction:column;max-height:86vh;padding:14px}
