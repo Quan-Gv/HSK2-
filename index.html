@@ -891,6 +891,7 @@ function migrate(o) {
   if (o.settings && typeof o.settings === "object") { if (typeof o.settings.hideOpts === "boolean") b.settings.hideOpts = o.settings.hideOpts; if (typeof o.settings.splitSent === "boolean") b.settings.splitSent = o.settings.splitSent; /* chưa lưu → giữ mặc định (bật) */ if (typeof o.settings.bkHintId === "string") b.settings.bkHintId = o.settings.bkHintId; if (Array.isArray(o.settings.bkVoice)) b.settings.bkVoice = [0, 1].map(k => { const n = Number(o.settings.bkVoice[k]); return n >= 0 && n < 2 ? n | 0 : k; }); }
   if (o.settings && typeof o.settings === "object") b.settings.theme = THEMES.some(t => t.id === o.settings.theme) ? o.settings.theme : "green";
   if (o.settings && typeof o.settings === "object") b.settings.zhFont = o.settings.zhFont === "simsun" || o.settings.zhFont === "kai" ? o.settings.zhFont : "";
+  if (o.settings && Array.isArray(o.settings.rxNames)) { const nm = o.settings.rxNames.map(x => String(x).trim().slice(0, 12)).filter(Boolean).slice(0, 12); if (nm.length >= 2) b.settings.rxNames = nm; }
   if (o.settings && typeof o.settings === "object") { if (typeof o.settings.v1 === "string") b.settings.v1 = o.settings.v1.slice(0, 200); if (typeof o.settings.v2 === "string") b.settings.v2 = o.settings.v2.slice(0, 200); if (typeof o.settings.v3 === "string") b.settings.v3 = o.settings.v3.slice(0, 200); ["pt1", "pt2", "pt3"].forEach(k => { const n = Number(o.settings[k]); if (o.settings[k] !== "" && o.settings[k] != null && isFinite(n) && n >= 0.5 && n <= 1.5) b.settings[k] = Math.round(n * 100) / 100; }); }
   if (o.nav && typeof o.nav.last === "string") b.nav.last = o.nav.last;
   if (o.nav && typeof o.nav.seen === "number") b.nav.seen = o.nav.seen;
@@ -2433,6 +2434,7 @@ function pgStats() {
   <div class="card"><b>Màu giao diện</b><div class="chips" style="margin:8px 0 12px">${THEMES.map(t => `<button class="chip ${(S.settings.theme || "green") === t.id ? "on" : ""}" data-act="set-theme" data-id="${t.id}" aria-pressed="${(S.settings.theme || "green") === t.id}"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${t.c};border:1px solid rgba(0,0,0,.15);margin-right:6px;vertical-align:-1px"></span>${t.name}</button>`).join("")}</div>
     <b>Phông chữ Hán</b><div class="chips" style="margin:8px 0 4px">${ZHFONTS.map(f => `<button class="chip zhfc ${(S.settings.zhFont || "") === f.id ? "on" : ""}" data-act="set-zhfont" data-id="${f.id}" aria-pressed="${(S.settings.zhFont || "") === f.id}"><span class="zhpv" style="font-family:${f.css}">汉字</span>${f.name}</button>`).join("")}</div>
     <div class="tiny muted" style="margin:0 0 12px">SimSun và KaiTi dùng phông có sẵn trên thiết bị; máy nào chưa có sẽ tự dùng phông gần giống hoặc phông mặc định.</div>
+    <div id="rxSet" style="margin:0 0 12px">${rxSetHtml()}</div>
     <b>Tốc độ phát âm mặc định</b><div style="margin:6px 0 10px">${rateCtl()}</div>
     <div style="margin:0 0 12px"><button type="button" class="hsw ${S.settings.side !== false ? "on" : ""}" role="switch" data-act="side-tog" aria-checked="${S.settings.side !== false}"><span class="hsw-t">Hiện thanh menu phụ</span><span class="hsw-k" aria-hidden="true"><i></i></span><span class="hsw-s">${S.settings.side !== false ? "BẬT" : "TẮT"}</span></button></div>
     <div id="voiceSec" style="margin:0 0 14px">${voiceSecHtml()}</div>
@@ -3992,9 +3994,50 @@ document.addEventListener("click", e => {
   location.hash = "#/cards";
 });
 /* ---- Cửa sổ Luyện phản xạ ---- */
-const RX = { id: "", topic: "", paras: [], groups: [], vocab: [], i: 0, re: null, byVi: new Map() };
+const RX = { id: "", topic: "", paras: [], groups: [], vocab: [], i: 0, re: null, byVi: new Map(), pairs: [], done: new Set() };
 function rxEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 function rxSay(zh) { return zh.replace(/^\s*[A-Za-zＡ-Ｚ甲乙]\s*[：:]\s*/, ""); }
+/* ---- Nhóm luyện phản xạ: ghép cặp ngẫu nhiên thay cho A/B (tên chỉnh ở Thống kê) ---- */
+const RX_NAMES = ["小青", "小孝", "小云", "小草", "阿军", "阿训"];
+const RX_LAB = /^(\s*)([A-ZＡ-Ｚ甲乙])(\s*[：:]\s*)/;
+function rxNames() { const n = Array.isArray(S.settings.rxNames) ? S.settings.rxNames.filter(Boolean) : []; return n.length >= 2 ? n : RX_NAMES; }
+/* Chia nhóm thành các cặp ngẫu nhiên (xáo trộn Fisher–Yates); số lẻ thì một người nghỉ lượt */
+function rxPair() {
+  const a = [...rxNames()];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  RX.pairs = Array.from({ length: Math.floor(a.length / 2) }, (_, i) => [a[2 * i], a[2 * i + 1]]);
+}
+/* Pinyin của tên (ghép từng chữ; thiếu chữ nào thì giữ nguyên tên) */
+function rxNameRead(name) {
+  const parts = [...name].map(c => { const d = dictInfo(c); return d ? d.py : ""; });
+  if (parts.some(x => !x)) return name;
+  const s = parts.join("");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/* Phiên được tính là đã học xong khi đã mở cả chữ Hán lẫn pinyin; học hết mọi phiên thì lần "Phiên mới" kế tiếp chia cặp lại */
+function rxMarkDone() { const b = document.getElementById("rxBody"); if (b && b.classList.contains("hz") && b.classList.contains("hp")) RX.done.add(RX.i); }
+/* Phiên mới: ẩn lại chữ Hán + pinyin để luyện phản xạ từ đầu */
+function rxResetTog() {
+  const b = document.getElementById("rxBody"); if (b) b.classList.remove("hz", "hp");
+  document.querySelectorAll('[data-act="rx-tog"]').forEach(x => { x.classList.remove("on"); x.setAttribute("aria-pressed", "false"); });
+}
+/* Đổi nhãn A/B (甲/乙) đầu dòng của đoạn idx sang tên cặp; kind: zh | py | vi */
+function rxLabel(line, idx, kind) {
+  const m = line.match(RX_LAB); if (!m || !RX.pairs.length) return line;
+  const pr = RX.pairs[idx % RX.pairs.length], who = /[BＢ乙]/.test(m[2]) ? pr[1] : pr[0];
+  if (/[C-ZＣ-Ｚ]/.test(m[2])) return line;
+  const nm = kind === "py" ? rxNameRead(who) : who;
+  return `${nm}${kind === "zh" ? "：" : ": "}${line.slice(m[0].length)}`;
+}
+/* Hán Việt của từ khóa: từ điển cả từ, không có thì ghép từng chữ */
+function rxHv(zh) { const d = dictInfo(zh); return (d && d.hv) || [...zh].map(c => HV_DICT[c] || "").filter(Boolean).join(" "); }
+/* Câu ví dụ của từ khóa: lấy câu đầu tiên chứa từ trong các đoạn phản xạ */
+function rxExample(zh) {
+  for (const p of RX.paras) for (let i = 0; i < p.zh.length; i++) {
+    if (rxSay(p.zh[i]).includes(zh)) return { zh: rxSay(p.zh[i]), py: rxSay(p.py[i] || ""), vi: rxSay(p.vi[i] || "") };
+  }
+  return null;
+}
 /* In đậm các từ cốt lõi (cả gói) trong câu tiếng Việt (dài trước, ngắn sau; không khớp giữa chữ) */
 function rxViHtml(s) {
   if (!RX.re) return esc(s);
@@ -4017,19 +4060,19 @@ function rxBodyHtml() {
   const n = Math.max(p.zh.length, p.py.length, p.vi.length);
   /* Mỗi dòng dùng cùng khung .sen / .sb / .sh / .sp với trang bài khóa chính; câu tiếng Việt (đề) hiện trước, chữ Hán + pinyin ẩn đến khi bật */
   return Array.from({ length: n }, (_, i) => {
-    const zh = p.zh[i] || "", py = p.py[i] || "", vi = p.vi[i] || "";
-    const btn = zh ? `<button type="button" class="splay" data-act="speak" data-zh="${esc(rxSay(zh))}" aria-label="Nghe câu này">${ico("play")}</button>` : `<span class="rxgap" aria-hidden="true"></span>`;
+    const zh0 = p.zh[i] || "", zh = rxLabel(zh0, RX.i, "zh"), py = rxLabel(p.py[i] || "", RX.i, "py"), vi = rxLabel(p.vi[i] || "", RX.i, "vi");
+    const btn = zh ? `<button type="button" class="splay" data-act="speak" data-zh="${esc(rxSay(zh0))}" aria-label="Nghe câu này">${ico("play")}</button>` : `<span class="rxgap" aria-hidden="true"></span>`;
     return `<div class="sen rxsen">${btn}<div class="sb">${vi ? `<div class="rxv">${rxViHtml(vi)}</div>` : ""}${zh ? `<div class="sh" lang="zh-CN">${esc(zh)}</div>` : ""}${py ? `<div class="sp">${esc(py)}</div>` : ""}</div></div>`;
   }).join("");
 }
 function pgRx(id) {
   const t = textById(id); if (!t || !t.rx || !t.rx.pkg) { location.hash = "#/texts"; return; }
   const P = rxParsePkg(t.rx.pkg); if (!P.paras.length) { location.hash = `#/text/${id}`; return; }
-  RX.id = id; RX.topic = P.topic; RX.paras = P.paras; RX.groups = P.groups; RX.vocab = P.vocab; RX.i = 0; rxPrep(); rxPopClose();
+  RX.id = id; RX.topic = P.topic; RX.paras = P.paras; RX.groups = P.groups; RX.vocab = P.vocab; RX.i = 0; rxPair(); RX.done.clear(); rxPrep(); rxPopClose();
   setPage(`<div class="bk rxp"><a href="#/text/${esc(id)}" class="small">← ${esc(t.title)}</a>
   <div class="rxhead"><h2>Luyện phản xạ</h2><span class="rxcnt" id="rxCnt">Đoạn ${RX.paras[0].n}/${RX.paras.length}</span></div>${RX.topic ? `<div class="small muted rxtopic">${esc(RX.topic)}</div>` : ""}
   <div class="bkbody rxbody" id="rxBody">${rxBodyHtml()}</div>
-  <div class="tdock"><div class="tbar one"><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><button class="btn" type="button" id="rxNew" data-act="rx-new" aria-label="Phiên mới" title="Phiên mới">${ico("undo")}<span>Phiên mới</span></button></div></div></div>`);
+  <div class="tdock"><div class="tbar one"><button class="chip" type="button" data-act="rx-tog" data-v="hz" aria-pressed="false">Chữ Hán</button><button class="chip" type="button" data-act="rx-tog" data-v="hp" aria-pressed="false">Pinyin</button><button class="btn" type="button" id="rxNew" data-act="rx-new" aria-label="Phiên mới" title="Phiên mới">${ico("undo")}<span>Phiên mới</span></button><button class="btn" type="button" id="rxOpt" data-act="rx-opt" aria-label="Tùy chọn" title="Tùy chọn">${ico("set")}<span>Tùy chọn</span></button></div></div></div>`);
 }
 function rxPopClose() { const p = document.getElementById("rxpop"); if (p) { p.style.display = "none"; p.dataset.for = ""; } }
 function rxPop(w) {
@@ -4045,16 +4088,91 @@ function rxPop(w) {
   let top = r.bottom + 9, dn = true; if (top + ph > innerHeight - 8) { top = r.top - ph - 9; dn = false; }
   el.classList.toggle("dn", dn); el.style.left = `${left}px`; el.style.top = `${Math.max(8, top)}px`; el.style.setProperty("--ax", `${Math.min(Math.max(14, r.left + r.width / 2 - left), pw - 14)}px`);
 }
+/* ---- Menu "Tùy chọn" của Luyện phản xạ: Từ khóa + từng phiên, đều có nút sao chép ---- */
+const RXO = { text: "" };
+function rxoHead(title, back) { return `<div class="rxo-h">${back ? '<button type="button" class="btn sm ghost" data-act="rxo-go" data-v="menu">← Menu</button>' : ""}<h3>${esc(title)}</h3><button type="button" class="btn icon sm ghost" data-act="rxo-close" aria-label="Đóng">✕</button></div>`; }
+function rxoMenu() {
+  RXO.text = "";
+  return `${rxoHead("Tùy chọn")}<div class="rxo-b">${[`<button type="button" class="rxo-it" data-act="rxo-go" data-v="kw"><b>Từ khóa</b><span class="tiny muted">${RX.vocab.length} từ</span></button>`,
+    ...RX.paras.map((p, i) => `<button type="button" class="rxo-it" data-act="rxo-go" data-v="${i}"><b>Phiên ${p.n}</b><span class="tiny muted">${p.zh.length} câu</span></button>`)].join("")}</div>`;
+}
+/* Bảng từ khóa cốt lõi: chữ Hán, Hán Việt, nghĩa, pinyin, 🔊, ví dụ lấy từ các câu của bài */
+function rxoKeywords() {
+  const seen = new Set(), lines = [], rows = [];
+  RX.groups.forEach(g => {
+    const items = g.items.filter(x => { const k = x.vi.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+    if (!items.length) return;
+    if (g.name) { rows.push(`<div class="rxo-g">${esc(g.name)}</div>`); lines.push(`\n[${g.name}]`); }
+    items.forEach(x => {
+      const hv = rxHv(x.zh), ex = rxExample(x.zh);
+      lines.push(`${x.zh} (${x.py}) – ${hv ? `${hv} – ` : ""}${x.vi}`);
+      if (ex) lines.push(`   Ví dụ: ${ex.zh}${ex.py ? ` (${ex.py})` : ""}${ex.vi ? ` – ${ex.vi}` : ""}`);
+      rows.push(`<div class="rxo-k"><div class="rxo-kh"><span class="a zh" lang="zh-CN">${esc(x.zh)}</span><span class="b">${esc(x.py)}</span>${speakBtn(x.zh)}</div>
+<div class="rxo-km">${hv ? `<span class="hv">Hán Việt: <b>${esc(hv)}</b></span>` : ""}<span>Nghĩa: <b>${esc(x.vi)}</b></span></div>
+${ex ? `<div class="rxo-ex"><div class="rxo-exr"><div class="grow"><div class="zh" lang="zh-CN">${esc(ex.zh)}</div>${ex.py ? `<div class="b">${esc(ex.py)}</div>` : ""}${ex.vi ? `<div class="c">${esc(ex.vi)}</div>` : ""}</div>${speakBtn(ex.zh)}</div></div>` : ""}</div>`);
+    });
+  });
+  RXO.text = `${RX.topic ? `Từ khóa – ${RX.topic}\n` : ""}${lines.join("\n")}`.trim();
+  return `${rxoHead("Từ khóa", true)}<div class="rxo-b">${rows.join("") || '<div class="small muted">Bài này chưa có từ khóa.</div>'}</div>${rxoFoot()}`;
+}
+/* Một phiên: chỉ chữ Hán (tên nhân vật theo cặp đang dùng), có thể bôi đen hoặc bấm sao chép */
+function rxoSession(i) {
+  const p = RX.paras[i]; if (!p) return rxoMenu();
+  RXO.text = p.zh.map(l => rxLabel(l, i, "zh")).join("\n");
+  return `${rxoHead(`Phiên ${p.n}`, true)}<div class="rxo-b"><div class="rxo-txt zh" lang="zh-CN">${esc(RXO.text)}</div></div>${rxoFoot()}`;
+}
+const rxoFoot = () => '<div class="rxo-f"><button type="button" class="btn primary" data-act="rxo-copy">Sao chép</button></div>';
+function rxoShow(v) {
+  const box = document.querySelector("#rxOv .modal"); if (!box) return;
+  box.innerHTML = v === "kw" ? rxoKeywords() : v === "menu" ? rxoMenu() : rxoSession(Number(v));
+  const b = box.querySelector(".rxo-b"); if (b) b.scrollTop = 0;
+}
+function rxoOpen() {
+  rxPopClose(); if (document.getElementById("rxOv")) return;
+  const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "rxOv";
+  bg.innerHTML = '<div class="modal rxov" role="dialog" aria-modal="true"></div>';
+  bg.addEventListener("click", e => { if (e.target === bg) bg.remove(); });
+  document.body.appendChild(bg); rxoShow("menu");
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("[data-act^='rxo-'],#rxOpt"); if (!el) return;
+  const a = el.id === "rxOpt" ? "rx-opt" : el.dataset.act;
+  if (a === "rx-opt") rxoOpen();
+  else if (a === "rxo-go") rxoShow(el.dataset.v);
+  else if (a === "rxo-copy") copyText(RXO.text, "Đã sao chép.");
+  else if (a === "rxo-close") { const o = document.getElementById("rxOv"); if (o) o.remove(); }
+});
+/* ---- Cài đặt nhóm luyện phản xạ (Thống kê): số thành viên + tên ---- */
+function rxSetHtml() {
+  const n = rxNames();
+  return `<b>Nhóm luyện phản xạ</b><div class="tiny muted" style="margin:4px 0 8px">Mỗi phiên, app ghép ngẫu nhiên các thành viên thành từng cặp để thay cho A/B. Mặc định 6 người = 3 cặp; số lẻ thì một người nghỉ lượt.</div>
+<div class="row" style="align-items:center;gap:8px;margin-bottom:8px"><span class="small">Số thành viên</span><button type="button" class="btn icon sm" data-act="rxs-n" data-d="-1" aria-label="Bớt một thành viên">−</button><b id="rxsN">${n.length}</b><button type="button" class="btn icon sm" data-act="rxs-n" data-d="1" aria-label="Thêm một thành viên">+</button><span class="tiny muted">${Math.floor(n.length / 2)} cặp</span><button type="button" class="btn sm ghost" style="margin-left:auto" data-act="rxs-def">Mặc định</button></div>
+<div class="rxs-g">${n.map((x, i) => `<input type="text" class="rxnm" data-i="${i}" value="${esc(x)}" maxlength="12" lang="zh-CN" aria-label="Tên thành viên ${i + 1}">`).join("")}</div>`;
+}
+function rxSetSave(names) { S.settings.rxNames = names; save(); const b = document.getElementById("rxSet"); if (b) b.innerHTML = rxSetHtml(); }
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("[data-act='rxs-n'],[data-act='rxs-def']"); if (!el) return;
+  if (el.dataset.act === "rxs-def") { rxSetSave([...RX_NAMES]); return; }
+  const n = [...rxNames()], d = Number(el.dataset.d);
+  if (d > 0 && n.length < 12) n.push(RX_NAMES[n.length] || `人${n.length + 1}`);
+  else if (d < 0 && n.length > 2) n.pop();
+  rxSetSave(n);
+});
+document.addEventListener("input", e => {
+  const el = e.target; if (!el || !el.matches || !el.matches("input.rxnm")) return;
+  const n = [...rxNames()]; n[Number(el.dataset.i)] = el.value.trim().slice(0, 12); S.settings.rxNames = n; save();
+});
 document.addEventListener("click", e => {
   const el = e.target.closest && e.target.closest("[data-act^='rx-']");
   if (el) {
     const a = el.dataset.act;
     if (a === "rx-new") {
-      if (RX.paras.length) { RX.i = (RX.i + 1) % RX.paras.length; try { if (TTS.ok) ttsCancel(); } catch { } }
+      if (RX.paras.length) { rxMarkDone(); if (RX.done.size >= RX.paras.length) { rxPair(); RX.done.clear(); } RX.i = (RX.i + 1) % RX.paras.length; try { if (TTS.ok) ttsCancel(); } catch { } }
+      rxResetTog();
       const b = document.getElementById("rxBody"); if (b) b.innerHTML = rxBodyHtml();
       const c = document.getElementById("rxCnt"); if (c) c.textContent = `Đoạn ${RX.paras[RX.i].n}/${RX.paras.length}`;
       rxPopClose(); window.scrollTo(0, 0);
-    } else if (a === "rx-tog") { const b = document.getElementById("rxBody"); if (b) { const on = b.classList.toggle(el.dataset.v); el.classList.toggle("on", on); el.setAttribute("aria-pressed", String(on)); } }
+    } else if (a === "rx-tog") { const b = document.getElementById("rxBody"); if (b) { const on = b.classList.toggle(el.dataset.v); el.classList.toggle("on", on); el.setAttribute("aria-pressed", String(on)); rxMarkDone(); } }
     return;
   }
   const w = e.target.closest && e.target.closest(".rxw");
@@ -4343,6 +4461,31 @@ html[data-zhfont="kai"]{--zhf:ZHK}
 .txa .txi{width:17px;height:17px;flex:none}
 .txa .txn{font-style:normal;font-size:12px;font-weight:700;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--g1);color:var(--gdd);display:inline-flex;align-items:center;justify-content:center}
 .txa[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.tdock .tbar.one #rxOpt{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:44px;min-height:44px;min-width:0;padding:0 10px;border-radius:22px;font-size:13px;font-weight:700;white-space:nowrap;margin-left:2px}
+.tdock .tbar.one #rxOpt .ico{width:18px;height:18px}
+.tdock .tbar.one #rxNew{padding:0 14px 0 10px}
+.rxo-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.rxo-h h3{flex:1;margin:0;min-width:0}
+.rxov{display:flex;flex-direction:column;max-height:86vh;padding:14px}
+.rxo-b{overflow:auto;-webkit-overflow-scrolling:touch;min-height:0;flex:1;user-select:text;-webkit-user-select:text}
+.rxo-f{padding-top:10px;display:flex;justify-content:flex-end}
+.rxo-it{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 14px;margin:0 0 8px;border:1.5px solid var(--g2);border-radius:12px;background:#fff;color:var(--gd);font:inherit;font-size:15px;cursor:pointer;text-align:left}
+.rxo-it:active{background:var(--g1)}
+.rxo-g{font-weight:700;color:var(--gd);font-size:13px;margin:10px 0 6px}
+.rxo-k{border:1px solid var(--g2);border-radius:12px;padding:8px 10px;margin:0 0 8px;background:#fff}
+.rxo-kh{display:flex;align-items:center;gap:10px}
+.rxo-kh .a{font-size:24px;line-height:1.3}
+.rxo-kh .b,.rxo-ex .b{font-size:14px;font-weight:600;color:var(--py);flex:1}
+.rxo-kh .btn{margin-left:auto;flex:none}
+.rxo-km{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:2px 0 4px}
+.rxo-ex{border-top:1px dashed var(--g3,#9fd94f);margin-top:6px;padding-top:6px}
+.rxo-exr{display:flex;align-items:center;gap:8px}
+.rxo-exr .grow{flex:1;min-width:0}
+.rxo-exr .zh{font-size:17px;line-height:1.5}
+.rxo-ex .c{font-size:12px;color:var(--muted)}
+.rxo-txt{white-space:pre-wrap;word-break:break-word;font-size:18px;line-height:1.8;background:var(--g1);border-radius:12px;padding:10px 12px}
+.rxs-g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rxs-g input{min-width:0;padding:8px 10px;border:1.5px solid var(--g2);border-radius:10px;font:inherit;font-size:15px}
 .pbx{margin:8px 0}
 .pbx summary{cursor:pointer;color:var(--gd);font-weight:600;font-size:14px;padding:4px 0}
 .pbx .pbody{margin-top:6px}
